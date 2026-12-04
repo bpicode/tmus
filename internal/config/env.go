@@ -1,9 +1,11 @@
 package config
 
 import (
+	"cmp"
 	"encoding"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -57,7 +59,7 @@ func collectEnvBindings(value reflect.Value, path []string, names map[string]str
 			continue
 		}
 
-		fieldPath := appendPath(path, name)
+		fieldPath := slices.Concat(path, []string{name})
 		if fieldValue.Kind() == reflect.Struct && !implementsTextUnmarshaler(fieldValue) {
 			if err := collectEnvBindings(fieldValue, fieldPath, names, bindings); err != nil {
 				return err
@@ -82,17 +84,7 @@ func tomlFieldName(field reflect.StructField) (string, bool) {
 	if name == "-" {
 		return "", false
 	}
-	if name == "" {
-		name = field.Name
-	}
-	return name, true
-}
-
-func appendPath(path []string, name string) []string {
-	next := make([]string, len(path)+1)
-	copy(next, path)
-	next[len(path)] = name
-	return next
+	return cmp.Or(name, field.Name), true
 }
 
 func implementsTextUnmarshaler(value reflect.Value) bool {

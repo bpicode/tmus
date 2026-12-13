@@ -1,6 +1,10 @@
 package tabs
 
-import "charm.land/lipgloss/v2"
+import (
+	"image"
+
+	"charm.land/lipgloss/v2"
+)
 
 // The header contains a top border, one label row, and a separator.
 const headerHeight = 3
@@ -20,6 +24,11 @@ func (m *Model) ContentSize() (width, height int) {
 		return 0, 0
 	}
 	return m.width - 2, m.height - headerHeight - 1
+}
+
+// ContentOrigin returns the position of the inside of the tab frame.
+func (m *Model) ContentOrigin() image.Point {
+	return image.Pt(1, headerHeight)
 }
 
 // View renders the three-row tab bar, including the top border and the rule

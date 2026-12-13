@@ -2,6 +2,7 @@
 package notification
 
 import (
+	"image"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -122,15 +123,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Cmd, bool) {
 	}
 }
 
-// Overlay draws the current notification above content without changing its size.
-// On terminals too small for a bordered notification, only content is shown.
-func (m *Model) Overlay(content string) string {
+// Overlay draws the current notification above the view's text and images.
+// On terminals too small for a bordered notification, it returns the view as is.
+func (m *Model) Overlay(view tea.View) tea.View {
 	if m.message.Text == "" {
-		return content
+		return view
 	}
-	width, height := lipgloss.Width(content), lipgloss.Height(content)
+	width, height := lipgloss.Width(view.Content), lipgloss.Height(view.Content)
 	if width < 8 || height < 3 {
-		return content
+		return view
 	}
 	var style lipgloss.Style
 	var icon = ""
@@ -149,7 +150,7 @@ func (m *Model) Overlay(content string) string {
 	}
 	textWidth := min(50, width-style.GetHorizontalFrameSize())
 	if textWidth <= 0 {
-		return content
+		return view
 	}
 	var text string
 	var tr = (truncate.Right{}).MaxWidth(textWidth)
@@ -161,13 +162,44 @@ func (m *Model) Overlay(content string) string {
 	toast := style.Render(text)
 	toastWidth, toastHeight := lipgloss.Width(toast), lipgloss.Height(toast)
 	if toastWidth > width || toastHeight > height {
-		return content
+		return view
 	}
 	x := max(0, width-toastWidth-2)
 	y := max(0, height-toastHeight-1)
 	rendered := lipgloss.NewCompositor(
-		lipgloss.NewLayer(content),
+		lipgloss.NewLayer(view.Content),
 		lipgloss.NewLayer(toast).X(x).Y(y).Z(1),
 	).Render()
-	return lipgloss.Place(width, height, lipgloss.Left, lipgloss.Top, rendered)
+	view.Content = lipgloss.Place(width, height, lipgloss.Left, lipgloss.Top, rendered)
+	view.Images = clipImages(view.Images, image.Rect(x, y, x+toastWidth, y+toastHeight))
+	return view
+}
+
+func clipImages(images []tea.Image, toast image.Rectangle) []tea.Image {
+	var visible []tea.Image
+	for _, img := range images {
+		bounds := image.Rect(img.X, img.Y, img.X+img.Width, img.Y+img.Height)
+		if img.Clip != nil {
+			bounds = bounds.Intersect(*img.Clip)
+		}
+		overlap := bounds.Intersect(toast)
+		if overlap.Empty() {
+			visible = append(visible, img)
+			continue
+		}
+		// Keep the original box so Bubble Tea fits the same picture in each piece.
+		for _, clip := range [...]image.Rectangle{
+			image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Max.X, overlap.Min.Y),
+			image.Rect(bounds.Min.X, overlap.Max.Y, bounds.Max.X, bounds.Max.Y),
+			image.Rect(bounds.Min.X, overlap.Min.Y, overlap.Min.X, overlap.Max.Y),
+			image.Rect(overlap.Max.X, overlap.Min.Y, bounds.Max.X, overlap.Max.Y),
+		} {
+			if !clip.Empty() {
+				part := img
+				part.Clip = &clip
+				visible = append(visible, part)
+			}
+		}
+	}
+	return visible
 }

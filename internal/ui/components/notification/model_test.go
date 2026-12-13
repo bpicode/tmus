@@ -46,7 +46,7 @@ func TestNotificationTypes(t *testing.T) {
 				require.True(t, handled)
 				require.NotNil(t, expiry)
 				base := strings.Repeat(".", 80) + "\n\n"
-				rendered := m.Overlay(base)
+				rendered := m.Overlay(tea.NewView(base)).Content
 				assert.Contains(t, rendered, "notice")
 				assert.Contains(t, rendered, tt.corner)
 
@@ -54,7 +54,7 @@ func TestNotificationTypes(t *testing.T) {
 				_, handled = m.Update(expiry())
 				assert.True(t, handled)
 				assert.Equal(t, tt.lifetime, time.Since(start))
-				assert.Equal(t, base, m.Overlay(base))
+				assert.Equal(t, base, m.Overlay(tea.NewView(base)).Content)
 			})
 		})
 	}
@@ -71,7 +71,7 @@ func TestExpiryDoesNotDismissReplacement(t *testing.T) {
 		require.NotNil(t, second)
 		_, handled = m.Update(first())
 		assert.True(t, handled, "expiry message was not handled")
-		assert.Contains(t, m.Overlay(strings.Repeat(" ", 80)+"\n\n"), "Second", "old expiry dismissed the replacement")
+		assert.Contains(t, m.Overlay(tea.NewView(strings.Repeat(" ", 80)+"\n\n")).Content, "Second", "old expiry dismissed the replacement")
 		_, handled = m.Update(second())
 		assert.True(t, handled)
 		assert.Empty(t, m.message.Text, "current expiry did not clear the notification")
@@ -86,7 +86,7 @@ func TestOverlayFitsAndSanitizes(t *testing.T) {
 			require.True(t, handled)
 			require.NotNil(t, cmd, "error notification was not handled with an expiry command")
 			base := strings.TrimSuffix(strings.Repeat(strings.Repeat(" ", size.width)+"\n", size.height), "\n")
-			rendered := m.Overlay(base)
+			rendered := m.Overlay(tea.NewView(base)).Content
 			assert.Equal(t, size.width, lipgloss.Width(rendered))
 			assert.Equal(t, size.height, lipgloss.Height(rendered))
 			assert.Equal(t, "Failed "+strings.Repeat("界", 60), m.message.Text)
@@ -125,7 +125,7 @@ func TestOverlayFitsCustomStyles(t *testing.T) {
 			require.True(t, handled)
 			require.NotNil(t, cmd)
 			base := strings.TrimSuffix(strings.Repeat(strings.Repeat(".", 20)+"\n", 8), "\n")
-			rendered := m.Overlay(base)
+			rendered := m.Overlay(tea.NewView(base)).Content
 			assert.Equal(t, 20, lipgloss.Width(rendered))
 			assert.Equal(t, 8, lipgloss.Height(rendered))
 			if !tt.visible {

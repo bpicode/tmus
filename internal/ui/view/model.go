@@ -135,12 +135,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
 			m.lyrics.Shutdown()
-			return m, tea.Sequence(m.trackInfo.Show(false), tea.Quit)
+			return m, tea.Quit
 		}
 		if key.Matches(msg, m.tabs.KeyMap.Next, m.tabs.KeyMap.Previous) {
 			var cmd tea.Cmd
 			m.tabs, cmd = m.tabs.Update(msg)
-			return m, tea.Batch(cmd, m.updateActiveTab())
+			m.updateActiveTab()
+			return m, cmd
 		}
 		if m.tabs.ActiveID() == "playlist" {
 			var cmd tea.Cmd
@@ -164,21 +165,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.String() == "esc" && m.tabs.ActiveID() == "browser" {
 			_ = m.tabs.Select("playlist")
-			return m, m.updateActiveTab()
+			m.updateActiveTab()
+			return m, nil
 		}
 		if msg.String() == "b" {
 			switch m.tabs.ActiveID() {
 			case "playlist":
 				_ = m.tabs.Select("browser")
-				return m, m.updateActiveTab()
+				m.updateActiveTab()
+				return m, nil
 			case "browser":
 				_ = m.tabs.Select("playlist")
-				return m, m.updateActiveTab()
+				m.updateActiveTab()
+				return m, nil
 			}
 		}
 		if msg.String() == "q" {
 			m.lyrics.Shutdown()
-			return m, tea.Sequence(m.trackInfo.Show(false), tea.Quit)
+			return m, tea.Quit
 		}
 		if msg.String() == "?" {
 			tab := "help"
@@ -186,12 +190,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				tab = "playlist"
 			}
 			_ = m.tabs.Select(tab)
-			return m, m.updateActiveTab()
+			m.updateActiveTab()
+			return m, nil
 		}
 		if m.tabs.ActiveID() == "track" {
 			if msg.String() == "esc" || msg.String() == "i" {
 				_ = m.tabs.Select("playlist")
-				return m, m.updateActiveTab()
+				m.updateActiveTab()
+				return m, nil
 			}
 			var cmd tea.Cmd
 			m.trackInfo, cmd, _ = m.trackInfo.Update(msg)
@@ -200,7 +206,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tabs.ActiveID() == "lyrics" {
 			if msg.String() == "esc" || msg.String() == "L" {
 				_ = m.tabs.Select("playlist")
-				return m, m.updateActiveTab()
+				m.updateActiveTab()
+				return m, nil
 			}
 			var cmd tea.Cmd
 			m.lyrics, cmd, _ = m.lyrics.Update(msg)
@@ -209,7 +216,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tabs.ActiveID() == "help" {
 			if msg.String() == "esc" {
 				_ = m.tabs.Select("playlist")
-				return m, m.updateActiveTab()
+				m.updateActiveTab()
+				return m, nil
 			}
 			var cmd tea.Cmd
 			m.help, cmd, _ = m.help.Update(msg)
@@ -220,7 +228,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.listenForStateEvent())
 		state := m.app.State()
 		if m.tabs.ActiveID() == "track" {
-			cmds = append(cmds, m.trackInfo.Show(true))
+			m.trackInfo.Show(true)
 		}
 		m.applyState(state)
 		if m.tabs.ActiveID() == "lyrics" {
@@ -240,10 +248,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, tickCmd())
 	case playlist.ToggleTrackInfoMsg:
 		_ = m.tabs.Select("track")
-		cmds = append(cmds, m.updateActiveTab())
+		m.updateActiveTab()
 	case playlist.ToggleLyricsMsg:
 		_ = m.tabs.Select("lyrics")
-		cmds = append(cmds, m.updateActiveTab())
+		m.updateActiveTab()
 	}
 	var cmd tea.Cmd
 	m.playlist, cmd, _ = m.playlist.Update(msg)
@@ -264,7 +272,7 @@ func (m *Model) applyState(state core.State) {
 	m.lyrics.ApplyState(state)
 }
 
-func (m *Model) updateActiveTab() tea.Cmd {
+func (m *Model) updateActiveTab() {
 	active := m.tabs.ActiveID() == "playlist"
 	m.playlist.Show(active)
 	m.playlist.Focus(active)
@@ -277,12 +285,13 @@ func (m *Model) updateActiveTab() tea.Cmd {
 	}
 	m.lyrics.Show(active)
 	m.help.Show(m.tabs.ActiveID() == "help")
-	return m.trackInfo.Show(m.tabs.ActiveID() == "track")
+	m.trackInfo.Show(m.tabs.ActiveID() == "track")
 }
 
 // View renders the tab frame and the selected tab's content.
 func (m *Model) View() tea.View {
 	content := "loading..."
+	var artwork tea.Image
 	if m.width > 0 {
 		active, _ := m.tabs.Active()
 		content = ""
@@ -292,7 +301,7 @@ func (m *Model) View() tea.View {
 		case "track":
 			content = "No track selected."
 			if m.trackInfo.Visible() {
-				content = m.trackInfo.View()
+				content, artwork = m.trackInfo.View()
 			}
 		case "lyrics":
 			content = "No track selected."
@@ -306,12 +315,18 @@ func (m *Model) View() tea.View {
 		}
 		content = m.tabs.Render(content)
 	}
-	view := tea.NewView(m.notifications.Overlay(content))
+	view := tea.NewView(content)
+	if artwork.Image != nil {
+		origin := m.tabs.ContentOrigin()
+		artwork.X += origin.X
+		artwork.Y += origin.Y
+		view.Images = []tea.Image{artwork}
+	}
 	view.AltScreen = true
 	view.WindowTitle = "tmus"
 	view.ForegroundColor = m.styles.foreground
 	view.BackgroundColor = m.styles.background
-	return view
+	return m.notifications.Overlay(view)
 }
 
 // Shutdown releases resources owned by the UI. The runner owns app shutdown.

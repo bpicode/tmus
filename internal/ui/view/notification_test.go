@@ -26,10 +26,10 @@ func TestChildNotificationsReachRoot(t *testing.T) {
 				base := strings.TrimSuffix(strings.Repeat(strings.Repeat(".", 40)+"\n", 4), "\n")
 				_, expiry := m.Update(tt.wrap(notification.Error(errors.New("could not add file")))())
 				require.NotNil(t, expiry)
-				assert.Contains(t, m.notifications.Overlay(base), "could not add file")
+				assert.Contains(t, m.notifications.Overlay(tea.NewView(base)).Content, "could not add file")
 				_, cmd := m.Update(expiry())
 				assert.Nil(t, cmd)
-				assert.Equal(t, base, m.notifications.Overlay(base))
+				assert.Equal(t, base, m.notifications.Overlay(tea.NewView(base)).Content)
 			})
 		})
 	}

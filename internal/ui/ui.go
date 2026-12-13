@@ -17,7 +17,14 @@ func Run(appRef *core.App, startDir string, cfg config.TUIConfig, openFiles []st
 		appRef.ShutdownAndWait()
 		return fmt.Errorf("create view: %w", err)
 	}
-	_, err = tea.NewProgram(m, tea.WithFPS(cfg.FPS)).Run()
+	opts := []tea.ProgramOption{tea.WithFPS(cfg.FPS)}
+	switch cfg.ArtworkRenderer {
+	case "kitty":
+		opts = append(opts, tea.WithImageProtocol(tea.ImageProtocolKitty))
+	case "blocks":
+		opts = append(opts, tea.WithImageProtocol(tea.ImageProtocolHalfBlocks))
+	}
+	_, err = tea.NewProgram(m, opts...).Run()
 	m.Shutdown()
 	appRef.ShutdownAndWait()
 	if err != nil {

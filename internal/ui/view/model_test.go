@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/bpicode/tmus/internal/ui/components/tabs"
 	"github.com/bpicode/tmus/internal/ui/theme"
 	"github.com/bpicode/tmus/internal/ui/view"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 	"github.com/stretchr/testify/assert"
@@ -367,33 +369,63 @@ func TestModelTrackScrolls(t *testing.T) {
 	assert.Contains(t, m.View().Content, "At the top")
 }
 
-func TestModelReleasesTrackArtworkOnTabChange(t *testing.T) {
-	t.Setenv("KITTY_WINDOW_ID", "1")
+func TestModelTrackArtwork(t *testing.T) {
 	m, app := newModelTest(t)
 	app.Restore([]core.Track{{Path: "/music/one.flac", Name: "One"}}, 0, core.QueueModeLinear)
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Contains(t, m.View().Content, "No artwork")
 	var picture bytes.Buffer
 	require.NoError(t, png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))))
 	track := app.State().Playlist[0]
-	_, cmd := m.Update(core.MetadataEvent{
+	event := core.MetadataEvent{
 		TrackID: track.ID, Path: track.Path, Scope: core.MetadataExtended,
 		Metadata: library.Metadata{Picture: &library.Picture{Data: picture.Bytes()}},
+	}
+	_, _ = m.Update(event)
+	images := m.View().Images
+	require.Len(t, images, 1)
+	artwork := images[0]
+	assert.Equal(t, image.Rect(0, 0, 2, 2), artwork.Image.Bounds())
+	assert.Equal(t, image.Pt(4, 6), image.Pt(artwork.X, artwork.Y))
+	assert.Equal(t, image.Pt(32, 16), image.Pt(artwork.Width, artwork.Height))
+
+	synctest.Test(t, func(t *testing.T) {
+		_, expiry := m.Update(notification.Info(strings.Repeat("Update ", 8))())
+		require.NotNil(t, expiry)
+		withToast := m.View()
+		require.Len(t, withToast.Images, 2)
+		assert.Contains(t, withToast.Content, "Update")
+		assert.Equal(t, image.Rect(4, 6, 36, 20), *withToast.Images[0].Clip)
+		assert.Equal(t, image.Rect(4, 20, 24, 22), *withToast.Images[1].Clip)
+		_, _ = m.Update(expiry())
+		assert.Equal(t, images, m.View().Images)
 	})
-	require.NotNil(t, cmd)
-	// The other command in this batch waits for the next metadata event.
-	batch, ok := cmd().(tea.BatchMsg)
-	require.True(t, ok)
-	upload, ok := batch[len(batch)-1]().(tea.RawMsg)
-	require.True(t, ok)
-	assert.Contains(t, upload.Msg, "a=T", "the configured artwork renderer uploads the picture")
-	_, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	require.NotNil(t, cmd)
-	batch, ok = cmd().(tea.BatchMsg)
-	require.True(t, ok)
-	cleanup, ok := batch[len(batch)-1]().(tea.RawMsg)
-	require.True(t, ok)
-	assert.Contains(t, cleanup.Msg, "a=d", "leaving Track deletes its terminal image")
+
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
+	assert.Empty(t, m.View().Images)
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 64, Height: 18})
+	resized := m.View().Images
+	require.Len(t, resized, 1)
+	assert.Equal(t, image.Pt(20, 10), image.Pt(resized[0].Width, resized[0].Height))
+	assert.Same(t, artwork.Image, resized[0].Image, "resize reuses the decoded picture")
+
+	_, _ = m.Update(tea.ColorProfileMsg{Profile: colorprofile.Ascii})
+	_, _ = m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolHalfBlocks})
+	assert.Empty(t, m.View().Images)
+	assert.Contains(t, m.View().Content, "Artwork needs termin")
+	_, _ = m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel})
+	assert.Len(t, m.View().Images, 1, "native graphics can work without a color text profile")
+
+	event.Metadata.Picture = &library.Picture{Data: []byte("invalid picture")}
+	_, _ = m.Update(event)
+	assert.Empty(t, m.View().Images)
+	assert.Contains(t, m.View().Content, "Decode failed:")
+	event.Metadata.Picture = &library.Picture{Data: picture.Bytes()}
+	_, _ = m.Update(event)
+	require.Len(t, m.View().Images, 1)
+	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Empty(t, m.View().Images, "leaving Track removes its picture from the view")
 	assert.Contains(t, m.View().Content, "Loading...")
 }
 

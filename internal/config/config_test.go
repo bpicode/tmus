@@ -47,7 +47,7 @@ enabled = true
 single_instance = "auto"
 
 [tui]
-artwork_aspect = 2.0
+artwork_renderer = "kitty"
 
 [tui.theme]
 preset = "default"
@@ -61,7 +61,7 @@ max_archive_member_size = "512MiB"
 		"TMUS_AUDIO_SAMPLE_RATE":               "48000",
 		"TMUS_MPRIS_ENABLED":                   "false",
 		"TMUS_IPC_SINGLE_INSTANCE":             "off",
-		"TMUS_TUI_ARTWORK_ASPECT":              "1.5",
+		"TMUS_TUI_ARTWORK_RENDERER":            "blocks",
 		"TMUS_TUI_THEME_PRESET":                "catppuccin-latte",
 		"TMUS_LIBRARY_MAX_ARCHIVE_MEMBER_SIZE": "1GiB",
 	}))
@@ -69,7 +69,7 @@ max_archive_member_size = "512MiB"
 	assert.Equal(t, 48000, cfg.Audio.SampleRate)
 	assert.False(t, cfg.MPRIS.Enabled)
 	assert.Equal(t, SingleInstanceOff, cfg.IPC.SingleInstance)
-	assert.Equal(t, 1.5, cfg.TUI.ArtworkAspect)
+	assert.Equal(t, "blocks", cfg.TUI.ArtworkRenderer)
 	assert.Equal(t, "catppuccin-latte", cfg.TUI.Theme.Preset)
 	assert.Equal(t, ByteSize(1024*1024*1024), cfg.Library.MaxArchiveMemberSize)
 }
@@ -128,6 +128,15 @@ func TestArtworkRendererValidation(t *testing.T) {
 	cfg := Default()
 	cfg.TUI.ArtworkRenderer = "sixel"
 	assert.ErrorContains(t, cfg.Validate(), "tui.artwork_renderer")
+}
+
+func TestLoadIgnoresLegacyArtworkAspect(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("[tui]\nartwork_aspect = 1.5\nartwork_renderer = 'blocks'\n"), 0o600))
+	cfg, err := load(path, lookupEnv(map[string]string{"TMUS_TUI_ARTWORK_ASPECT": "unused"}))
+	require.NoError(t, err)
+	assert.NoError(t, cfg.Validate())
+	assert.Equal(t, "blocks", cfg.TUI.ArtworkRenderer)
 }
 
 func TestLibraryMaxArchiveMemberSizeValidation(t *testing.T) {

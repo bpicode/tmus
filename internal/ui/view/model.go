@@ -58,7 +58,7 @@ func NewModel(appRef *core.App, startDir string, openFiles []string, cfg config.
 		notifications: notification.New(notification.WithStyles(newNotificationStyles(th))),
 		playlist:      playlist.NewModel(playlist.Config{Theme: th, App: appRef, FPS: cfg.FPS}),
 		trackInfo: track_info.NewModel(track_info.Config{
-			Theme: th, App: appRef, ArtworkAspect: cfg.ArtworkAspect, ArtworkRenderer: cfg.ArtworkRenderer,
+			Theme: th, App: appRef, HideArtwork: cfg.ArtworkRenderer == "none",
 		}),
 		lyrics: lyrics.NewModel(lyrics.Config{Theme: th, App: appRef, FollowLine: saved.Lyrics.FollowLine}),
 		browser: browser.NewModel(browser.Config{
@@ -80,7 +80,7 @@ func (m *Model) Init() tea.Cmd {
 	m.events.metadata, m.events.unsubMetadata = m.app.SubscribeMetadataEvents()
 	m.events.lyrics, m.events.unsubLyrics = m.app.SubscribeLyricsEvents()
 	m.applyState(m.app.State())
-	return tea.Batch(m.tabs.Init(), playlistCmd(m.playlist.Init()), m.trackInfo.Init(), m.lyrics.Init(),
+	return tea.Batch(m.tabs.Init(), playlistCmd(m.playlist.Init()), m.lyrics.Init(),
 		browserCmd(m.browser.Init()), m.help.Init(),
 		m.listenForStateEvent(), m.listenForMetadataEvent(), m.listenForLyricsEvent(), tickCmd())
 }
@@ -124,8 +124,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.playlist, cmd, _ = m.playlist.Update(size)
 		cmds = append(cmds, playlistCmd(cmd))
-		m.trackInfo, cmd, _ = m.trackInfo.Update(size)
-		cmds = append(cmds, cmd)
+		m.trackInfo.Update(size)
 		m.lyrics, cmd, _ = m.lyrics.Update(size)
 		cmds = append(cmds, cmd)
 		m.browser, cmd, _ = m.browser.Update(size)
@@ -199,9 +198,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.updateActiveTab()
 				return m, nil
 			}
-			var cmd tea.Cmd
-			m.trackInfo, cmd, _ = m.trackInfo.Update(msg)
-			cmds = append(cmds, cmd)
+			m.trackInfo.Update(msg)
 		}
 		if m.tabs.ActiveID() == "lyrics" {
 			if msg.String() == "esc" || msg.String() == "L" {
@@ -256,8 +253,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.playlist, cmd, _ = m.playlist.Update(msg)
 	cmds = append(cmds, playlistCmd(cmd))
-	m.trackInfo, cmd, _ = m.trackInfo.Update(msg)
-	cmds = append(cmds, cmd)
+	m.trackInfo.Update(msg)
 	m.lyrics, cmd, _ = m.lyrics.Update(msg)
 	cmds = append(cmds, cmd)
 	m.browser, cmd, _ = m.browser.Update(msg)

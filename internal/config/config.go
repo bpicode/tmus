@@ -79,17 +79,13 @@ type ThemeConfig struct {
 
 type TUIConfig struct {
 	FPS             int         `toml:"FPS" comment:"Frames per second for the terminal UI (1-120)."`
-	ArtworkRenderer string      `toml:"artwork_renderer" comment:"Album artwork renderer: auto, kitty, blocks, or none."`
-	ArtworkAspect   float64     `toml:"artwork_aspect" comment:"Artwork box width/height ratio for terminal cells (e.g., 2.0 looks square on most fonts)."`
+	ArtworkRenderer string      `toml:"artwork_renderer" comment:"Album artwork renderer. auto detects terminal support, kitty and blocks force a renderer, and none hides artwork."`
 	BrowserHome     string      `toml:"browser_home" comment:"Default directory of music browser"`
 	Theme           ThemeConfig `toml:"theme"`
 }
 
 // Validate ensures TUI settings are sane.
 func (c TUIConfig) Validate() error {
-	if c.ArtworkAspect <= 0 {
-		return fmt.Errorf("tui.artwork_aspect must be > 0")
-	}
 	switch c.ArtworkRenderer {
 	case "auto", "kitty", "blocks", "none":
 	default:
@@ -156,7 +152,6 @@ func Default() Config {
 		TUI: TUIConfig{
 			FPS:             60,
 			ArtworkRenderer: "auto",
-			ArtworkAspect:   2.0,
 			BrowserHome: func() string {
 				d, _ := os.UserHomeDir()
 				return d

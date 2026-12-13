@@ -21,10 +21,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 )
 
-const defaultArtworkAspect = 2.0
-
 type Model struct {
-	show            bool
 	width           int
 	height          int
 	trackID         uint64
@@ -34,7 +31,6 @@ type Model struct {
 	viewport        viewport.Model
 	artwork         image.Image
 	artworkErr      error
-	artworkAspect   float64
 	artworkDisabled bool
 	imageSupport    tea.ImageSupportMsg
 	monochrome      bool
@@ -44,33 +40,24 @@ type Model struct {
 }
 
 type Config struct {
-	Theme           theme.Theme
-	ArtworkAspect   float64
-	ArtworkRenderer string
-	App             *core.App
+	Theme       theme.Theme
+	HideArtwork bool
+	App         *core.App
 }
 
 func NewModel(cfg Config) *Model {
-	artworkAspect := cfg.ArtworkAspect
-	if artworkAspect <= 0 {
-		artworkAspect = defaultArtworkAspect
-	}
 	vp := viewport.New()
 	vp.LeftGutterFunc = viewport.NoGutter
 	return &Model{
 		viewport:        vp,
-		artworkAspect:   artworkAspect,
-		artworkDisabled: cfg.ArtworkRenderer == "none",
+		artworkDisabled: cfg.HideArtwork,
 		app:             cfg.App,
 		styles:          newStyles(cfg.Theme),
 	}
 }
 
-func (m *Model) Init() tea.Cmd {
-	return nil
-}
-
-func (m *Model) Update(msg tea.Msg) (*Model, tea.Cmd, bool) {
+// Update applies terminal and metadata messages and scrolls the active panel.
+func (m *Model) Update(msg tea.Msg) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -79,15 +66,14 @@ func (m *Model) Update(msg tea.Msg) (*Model, tea.Cmd, bool) {
 	case tea.ColorProfileMsg:
 		m.monochrome = msg.Profile <= colorprofile.Ascii
 	case tea.KeyPressMsg:
-		return m.handleKeyPressMsg(msg)
+		m.handleKeyPressMsg(msg)
 	case core.MetadataEvent:
 		m.handleMetadataEvent(msg)
 	}
-	return m, nil, false
 }
 
 func (m *Model) handleMetadataEvent(event core.MetadataEvent) {
-	if !m.show || event.TrackID != m.trackID || event.Path != m.trackPath || event.Scope != core.MetadataExtended {
+	if !m.Visible() || event.TrackID != m.trackID || event.Path != m.trackPath || event.Scope != core.MetadataExtended {
 		return
 	}
 	m.loading = false
@@ -103,88 +89,63 @@ func (m *Model) handleMetadataEvent(event core.MetadataEvent) {
 	}
 }
 
-func (m *Model) handleKeyPressMsg(msg tea.KeyPressMsg) (*Model, tea.Cmd, bool) {
-	if !m.show {
-		return m, nil, false
+func (m *Model) handleKeyPressMsg(msg tea.KeyPressMsg) {
+	if !m.Visible() {
+		return
 	}
 	switch msg.String() {
-	case "q", "esc", "i":
-		m.Show(false)
-		return m, nil, true
 	case "up", "k":
 		m.viewport.ScrollUp(1)
-		return m, nil, true
 	case "down", "j":
 		m.viewport.ScrollDown(1)
-		return m, nil, true
 	case "pgup", "pageup":
 		m.viewport.PageUp()
-		return m, nil, true
 	case "pgdown", "pagedown":
 		m.viewport.PageDown()
-		return m, nil, true
 	case "home", "pos1":
 		m.viewport.GotoTop()
-		return m, nil, true
 	case "end":
 		m.viewport.GotoBottom()
-		return m, nil, true
-	default:
-		return m, nil, false
 	}
 }
 
+// Show loads the selected track or clears the panel when it is hidden.
 func (m *Model) Show(show bool) {
+	var track core.Track
 	if show {
 		state := m.app.State()
-		if len(state.Playlist) == 0 {
-			m.Show(false)
-			return
+		cursor := state.Cursor
+		if cursor == -1 {
+			cursor = state.Playing
 		}
-		cursor := state.Playing
-		if state.Cursor != -1 {
-			cursor = state.Cursor
+		if cursor >= 0 && cursor < len(state.Playlist) {
+			if selected := state.Playlist[cursor]; selected.ID != 0 && selected.Path != "" {
+				track = selected
+			}
 		}
-		if cursor < 0 || cursor >= len(state.Playlist) {
-			m.Show(false)
-			return
-		}
-		track := state.Playlist[cursor]
-		if track.ID == 0 || track.Path == "" {
-			m.Show(false)
-			return
-		}
-		if m.show && track.ID == m.trackID && track.Path == m.trackPath {
-			return
-		}
-
-		m.show = true
-		m.trackID = track.ID
-		m.trackPath = track.Path
-		m.loading = true
-		m.err = ""
-		m.viewport.GotoTop()
-		m.data = library.Metadata{}
+	}
+	if track.ID == m.trackID && track.Path == m.trackPath {
+		return
+	}
+	m.trackID, m.trackPath = track.ID, track.Path
+	m.loading = m.Visible()
+	m.err = ""
+	m.viewport.GotoTop()
+	m.data = library.Metadata{}
+	m.artwork, m.artworkErr = nil, nil
+	if m.loading {
 		_ = m.app.Dispatch(core.Command{
 			Type:    core.CmdRequestMetadata,
 			TrackID: track.ID,
 			Path:    track.Path,
 			Scope:   core.MetadataExtended,
 		})
-	} else {
-		m.show = false
-		m.trackID = 0
-		m.trackPath = ""
-		m.loading = false
-		m.err = ""
-		m.viewport.GotoTop()
-		m.data = library.Metadata{}
 	}
-	m.artwork, m.artworkErr = nil, nil
 }
 
+// Visible reports whether the panel represents a selected track.
 func (m *Model) Visible() bool {
-	return m.show
+	return m.trackID != 0
 }
 
 // View renders the track panel and places the artwork relative to the panel.
@@ -207,30 +168,19 @@ func (m *Model) View() (string, tea.Image) {
 
 	areaHeight := contentHeight - headerHeight
 	fields := metadataFields(m.data)
-	leftWidth, rightWidth, gap := metadataColumnWidths(contentWidth, areaHeight, fields, m.artworkAspect)
+	leftWidth, rightWidth, gap := metadataColumnWidths(contentWidth, areaHeight, fields)
 
 	rightLines := m.rightLines(rightWidth, fields)
-	m.viewport.SetWidth(max(rightWidth, 0))
-	m.viewport.SetHeight(max(areaHeight, 0))
+	m.viewport.SetWidth(rightWidth)
+	m.viewport.SetHeight(areaHeight)
 	m.viewport.SetContentLines([]string{truncate.Right{}.MaxWidth(rightWidth).Render(rightLines)})
 
 	leftBlock, artwork := m.artworkView(leftWidth, areaHeight, headerHeight)
-	rightBlock := ""
-	if rightWidth > 0 {
-		rightBlock = lipgloss.NewStyle().Width(rightWidth).Height(areaHeight).Render(m.viewport.View())
-	}
-	gapBlock := ""
-	if gap > 0 {
-		gapBlock = lipgloss.NewStyle().Width(gap).Height(areaHeight).Render("")
-	}
-
 	body := leftBlock
 	if rightWidth > 0 {
-		if gapBlock != "" {
-			body = lipgloss.JoinHorizontal(lipgloss.Top, leftBlock, gapBlock, rightBlock)
-		} else {
-			body = lipgloss.JoinHorizontal(lipgloss.Top, leftBlock, rightBlock)
-		}
+		rightBlock := lipgloss.NewStyle().Width(rightWidth).Height(areaHeight).Render(m.viewport.View())
+		gapBlock := lipgloss.NewStyle().Width(gap).Height(areaHeight).Render("")
+		body = lipgloss.JoinHorizontal(lipgloss.Top, leftBlock, gapBlock, rightBlock)
 	}
 
 	inner := lipgloss.JoinVertical(lipgloss.Left, headerBlock, body)
@@ -387,11 +337,9 @@ func maxKeyWidth(fields []field) int {
 	return maxKW
 }
 
-func metadataColumnWidths(contentWidth, areaHeight int, fields []field, aspect float64) (leftWidth, rightWidth, gap int) {
-	if contentWidth < 1 {
-		return 0, 0, 0
-	}
-	gap = 2
+func metadataColumnWidths(contentWidth, areaHeight int, fields []field) (int, int, int) {
+	const gap = 2
+	const artworkColumnsPerRow = 2
 	if contentWidth <= gap+1 {
 		return contentWidth, 0, 0
 	}
@@ -400,23 +348,6 @@ func metadataColumnWidths(contentWidth, areaHeight int, fields []field, aspect f
 	minValue := 8
 	rightMin := max(20, maxKeyWidth(fields)+1+minValue)
 
-	leftWidth = max(available-rightMin, leftMin)
-	if areaHeight > 0 {
-		maxLeft := max(1, int(float64(areaHeight)*aspect))
-		leftWidth = min(leftWidth, maxLeft)
-	}
-	leftWidth = min(leftWidth, available-1)
-	if leftWidth < 1 {
-		leftWidth = 0
-		rightWidth = contentWidth
-		gap = 0
-		return leftWidth, rightWidth, gap
-	}
-
-	rightWidth = available - leftWidth
-	if rightWidth < 1 {
-		rightWidth = 1
-		leftWidth = available - rightWidth
-	}
-	return leftWidth, rightWidth, gap
+	leftWidth := min(max(available-rightMin, leftMin), available-1, artworkColumnsPerRow*areaHeight)
+	return leftWidth, available - leftWidth, gap
 }

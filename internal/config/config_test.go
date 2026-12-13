@@ -117,7 +117,7 @@ func TestSingleInstanceModeValidation(t *testing.T) {
 }
 
 func TestArtworkRendererValidation(t *testing.T) {
-	for _, renderer := range []string{"auto", "kitty", "blocks", "none"} {
+	for _, renderer := range []string{"auto", "kitty", "sixel", "iterm2", "blocks", "none"} {
 		t.Run(renderer, func(t *testing.T) {
 			cfg := Default()
 			cfg.TUI.ArtworkRenderer = renderer
@@ -126,7 +126,7 @@ func TestArtworkRendererValidation(t *testing.T) {
 	}
 
 	cfg := Default()
-	cfg.TUI.ArtworkRenderer = "sixel"
+	cfg.TUI.ArtworkRenderer = "unsupported"
 	assert.ErrorContains(t, cfg.Validate(), "tui.artwork_renderer")
 }
 

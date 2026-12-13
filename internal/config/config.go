@@ -79,7 +79,7 @@ type ThemeConfig struct {
 
 type TUIConfig struct {
 	FPS             int         `toml:"FPS" comment:"Frames per second for the terminal UI (1-120)."`
-	ArtworkRenderer string      `toml:"artwork_renderer" comment:"Album artwork renderer. auto detects terminal support, kitty and blocks force a renderer, and none hides artwork."`
+	ArtworkRenderer string      `toml:"artwork_renderer" comment:"Album artwork renderer. auto detects terminal support. kitty, sixel, iterm2, and blocks force a renderer. none hides artwork."`
 	BrowserHome     string      `toml:"browser_home" comment:"Default directory of music browser"`
 	Theme           ThemeConfig `toml:"theme"`
 }
@@ -87,9 +87,9 @@ type TUIConfig struct {
 // Validate ensures TUI settings are sane.
 func (c TUIConfig) Validate() error {
 	switch c.ArtworkRenderer {
-	case "auto", "kitty", "blocks", "none":
+	case "auto", "kitty", "sixel", "iterm2", "blocks", "none":
 	default:
-		return fmt.Errorf("tui.artwork_renderer must be one of auto, kitty, blocks, none")
+		return fmt.Errorf("tui.artwork_renderer must be one of auto, kitty, sixel, iterm2, blocks, none")
 	}
 	return nil
 }

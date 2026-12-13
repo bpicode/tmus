@@ -171,14 +171,21 @@ func (m *Model) Overlay(view tea.View) tea.View {
 		lipgloss.NewLayer(toast).X(x).Y(y).Z(1),
 	).Render()
 	view.Content = lipgloss.Place(width, height, lipgloss.Left, lipgloss.Top, rendered)
-	view.Images = clipImages(view.Images, image.Rect(x, y, x+toastWidth, y+toastHeight))
+	view.Images = clipImages(view.Images, image.Pt(width, height), image.Rect(x, y, x+toastWidth, y+toastHeight))
 	return view
 }
 
-func clipImages(images []tea.Image, toast image.Rectangle) []tea.Image {
+func clipImages(images []tea.Image, viewSize image.Point, toast image.Rectangle) []tea.Image {
 	var visible []tea.Image
 	for _, img := range images {
-		bounds := image.Rect(img.X, img.Y, img.X+img.Width, img.Y+img.Height)
+		// When a dimension is automatic, Bubble Tea clips each piece to the fitted image.
+		bounds := image.Rectangle{Min: image.Pt(img.X, img.Y), Max: viewSize}
+		if img.Width > 0 {
+			bounds.Max.X = img.X + img.Width
+		}
+		if img.Height > 0 {
+			bounds.Max.Y = img.Y + img.Height
+		}
 		if img.Clip != nil {
 			bounds = bounds.Intersect(*img.Clip)
 		}

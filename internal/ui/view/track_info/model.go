@@ -1,12 +1,7 @@
 package track_info
 
 import (
-	"bytes"
 	"fmt"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
-	"math"
 	"strconv"
 	"strings"
 
@@ -22,21 +17,20 @@ import (
 )
 
 type Model struct {
-	width           int
-	height          int
-	trackID         uint64
-	trackPath       string
-	loading         bool
-	err             string
-	viewport        viewport.Model
-	artwork         image.Image
-	artworkErr      error
-	artworkDisabled bool
-	imageSupport    tea.ImageSupportMsg
-	monochrome      bool
-	data            library.Metadata
-	app             *core.App
-	styles          styles
+	width        int
+	height       int
+	trackID      uint64
+	trackPath    string
+	loading      bool
+	err          string
+	viewport     viewport.Model
+	artwork      artwork
+	hideArtwork  bool
+	imageSupport tea.ImageSupportMsg
+	monochrome   bool
+	data         library.Metadata
+	app          *core.App
+	styles       styles
 }
 
 type Config struct {
@@ -49,10 +43,10 @@ func NewModel(cfg Config) *Model {
 	vp := viewport.New()
 	vp.LeftGutterFunc = viewport.NoGutter
 	return &Model{
-		viewport:        vp,
-		artworkDisabled: cfg.HideArtwork,
-		app:             cfg.App,
-		styles:          newStyles(cfg.Theme),
+		viewport:    vp,
+		hideArtwork: cfg.HideArtwork,
+		app:         cfg.App,
+		styles:      newStyles(cfg.Theme),
 	}
 }
 
@@ -83,10 +77,7 @@ func (m *Model) handleMetadataEvent(event core.MetadataEvent) {
 	}
 	m.err = ""
 	m.data = event.Metadata
-	m.artwork, m.artworkErr = nil, nil
-	if pic := m.data.Picture; !m.artworkDisabled && pic != nil {
-		m.artwork, _, m.artworkErr = image.Decode(bytes.NewReader(pic.Data))
-	}
+	m.setArtwork(m.data.Picture)
 }
 
 func (m *Model) handleKeyPressMsg(msg tea.KeyPressMsg) {
@@ -132,7 +123,7 @@ func (m *Model) Show(show bool) {
 	m.err = ""
 	m.viewport.GotoTop()
 	m.data = library.Metadata{}
-	m.artwork, m.artworkErr = nil, nil
+	m.artwork = artwork{}
 	if m.loading {
 		_ = m.app.Dispatch(core.Command{
 			Type:    core.CmdRequestMetadata,
@@ -175,7 +166,11 @@ func (m *Model) View() (string, tea.Image) {
 	m.viewport.SetHeight(areaHeight)
 	m.viewport.SetContentLines([]string{truncate.Right{}.MaxWidth(rightWidth).Render(rightLines)})
 
-	leftBlock, artwork := m.artworkView(leftWidth, areaHeight, headerHeight)
+	leftBlock, cover := m.artworkView(leftWidth, areaHeight)
+	if cover.Image != nil {
+		cover.X += m.styles.panel.GetPaddingLeft()
+		cover.Y += m.styles.panel.GetPaddingTop() + headerHeight
+	}
 	body := leftBlock
 	if rightWidth > 0 {
 		rightBlock := lipgloss.NewStyle().Width(rightWidth).Height(areaHeight).Render(m.viewport.View())
@@ -184,63 +179,13 @@ func (m *Model) View() (string, tea.Image) {
 	}
 
 	inner := lipgloss.JoinVertical(lipgloss.Left, headerBlock, body)
-	return m.styles.panel.Width(m.width).Height(m.height).Render(inner), artwork
+	return m.styles.panel.Width(m.width).Height(m.height).Render(inner), cover
 }
 
 func (m *Model) innerSize() (int, int) {
 	contentWidth := max(m.width-m.styles.panel.GetHorizontalFrameSize(), 0)
 	contentHeight := max(m.height-m.styles.panel.GetVerticalFrameSize(), 0)
 	return contentWidth, contentHeight
-}
-
-func (m *Model) artworkView(width, height, headerHeight int) (string, tea.Image) {
-	if width < 1 {
-		return "", tea.Image{}
-	}
-	style := m.styles.artwork.Width(width).Height(height)
-	innerWidth := width - style.GetHorizontalFrameSize()
-	innerHeight := height - style.GetVerticalFrameSize()
-	if innerWidth < 1 || innerHeight < 1 {
-		return style.Render(""), tea.Image{}
-	}
-	var label string
-	switch {
-	case m.artworkErr != nil:
-		label = "Decode failed: " + m.artworkErr.Error()
-	case m.artwork == nil || m.artwork.Bounds().Empty():
-		label = "No artwork"
-	case m.monochrome && m.imageSupport.Protocol == tea.ImageProtocolHalfBlocks:
-		label = "Artwork needs terminal colors"
-	default:
-		cols, rows := fittedArtworkSize(m.artwork.Bounds().Size(), innerWidth, innerHeight, m.imageSupport)
-		frameWidth := cols + style.GetHorizontalFrameSize()
-		frameHeight := rows + style.GetVerticalFrameSize()
-		frame := style.Width(frameWidth).Height(frameHeight).Render("")
-		block := lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, frame)
-		return block, tea.Image{
-			Image:  m.artwork,
-			X:      m.styles.panel.GetPaddingLeft() + (width-frameWidth)/2 + style.GetBorderLeftSize(),
-			Y:      m.styles.panel.GetPaddingTop() + headerHeight + (height-frameHeight)/2 + style.GetBorderTopSize(),
-			Width:  cols,
-			Height: rows,
-		}
-	}
-	label = truncate.Right{}.MaxWidth(innerWidth).Render(sanitize.TerminalText(label))
-	return style.Render(lipgloss.Place(innerWidth, innerHeight, lipgloss.Center, lipgloss.Center, label)), tea.Image{}
-}
-
-// fittedArtworkSize rounds up to the cells touched by the contained picture.
-func fittedArtworkSize(picture image.Point, cols, rows int, support tea.ImageSupportMsg) (int, int) {
-	cellWidth, cellHeight := support.CellWidth, support.CellHeight
-	if cellWidth <= 0 || cellHeight <= 0 {
-		cellWidth, cellHeight = 1, 2 // Bubble Tea's default cell proportions.
-	}
-	width := float64(picture.X) * float64(cellHeight)
-	height := float64(picture.Y) * float64(cellWidth)
-	if fittedRows := float64(cols) * height / width; fittedRows <= float64(rows) {
-		return cols, int(math.Ceil(fittedRows))
-	}
-	return int(math.Ceil(float64(rows) * width / height)), rows
 }
 
 func (m *Model) headerLines(maxWidth int) []string {

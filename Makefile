@@ -19,7 +19,7 @@ NOTICE_PACKAGES := . github.com/ebitengine/purego github.com/inconshreveable/mou
 NOTICE_REPORT := go tool go-licenses report $(NOTICE_PACKAGES) --ignore github.com/bpicode/tmus
 NOTICE_CHECK := go tool go-licenses check $(NOTICE_PACKAGES) --ignore github.com/bpicode/tmus
 
-.PHONY: build lint test notices notices-check completions manpages install install-desktop install-icons icons uninstall demotape socialtape
+.PHONY: build lint test direct-dependency-updates notices notices-check completions manpages install install-desktop install-icons icons uninstall demotape socialtape
 
 build:
 	go build -o $(BIN_NAME) .
@@ -32,6 +32,9 @@ lint:
 
 test:
 	go test -race ./...
+
+direct-dependency-updates:
+	go list -u -f '{{if (and (not .Indirect) .Update)}}{{.Path}}: {{.Version}} -> {{.Update.Version}}{{end}}' -m all
 
 notices:
 	$(NOTICE_CHECK)

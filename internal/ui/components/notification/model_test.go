@@ -147,7 +147,6 @@ func TestClipImages(t *testing.T) {
 	picture := image.NewRGBA(image.Rect(0, 0, 16, 8))
 	viewSize := image.Pt(10, 10)
 	toast := image.Rect(5, 6, 9, 9)
-	existingClip := image.Rect(5, 5, 7, 8)
 	for _, tt := range []struct {
 		name      string
 		width     int
@@ -159,7 +158,7 @@ func TestClipImages(t *testing.T) {
 		{"explicit height beyond content", 5, 8, nil, []image.Rectangle{image.Rect(4, 5, 9, 6), image.Rect(4, 9, 9, 13), image.Rect(4, 6, 5, 9)}},
 		{"automatic width", 0, 4, nil, []image.Rectangle{image.Rect(4, 5, 10, 6), image.Rect(4, 6, 5, 9), image.Rect(9, 6, 10, 9)}},
 		{"automatic height", 5, 0, nil, []image.Rectangle{image.Rect(4, 5, 9, 6), image.Rect(4, 9, 9, 10), image.Rect(4, 6, 5, 9)}},
-		{"existing clip", 0, 0, &existingClip, []image.Rectangle{image.Rect(5, 5, 7, 6)}},
+		{"existing clip", 0, 0, new(image.Rect(5, 5, 7, 8)), []image.Rectangle{image.Rect(5, 5, 7, 6)}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			original := tea.Image{Image: picture, X: 4, Y: 5, Width: tt.width, Height: tt.height, Clip: tt.clip}

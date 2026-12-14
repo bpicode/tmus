@@ -203,7 +203,7 @@ func clipImages(images []tea.Image, viewSize image.Point, toast image.Rectangle)
 		} {
 			if !clip.Empty() {
 				part := img
-				part.Clip = &clip
+				part.Clip = new(clip)
 				visible = append(visible, part)
 			}
 		}

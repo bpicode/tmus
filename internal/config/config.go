@@ -89,7 +89,7 @@ func (c TUIConfig) Validate() error {
 	switch c.ArtworkRenderer {
 	case "auto", "kitty", "sixel", "iterm2", "blocks", "none":
 	default:
-		return fmt.Errorf("tui.artwork_renderer must be one of auto, kitty, sixel, iterm2, blocks, none")
+		return errors.New("tui.artwork_renderer must be one of auto, kitty, sixel, iterm2, blocks, none")
 	}
 	return nil
 }

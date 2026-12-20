@@ -20,6 +20,7 @@ func TestDefaultConfigValues(t *testing.T) {
 
 	assert.Equal(t, "auto", cfg.TUI.ArtworkRenderer)
 	assert.Equal(t, SingleInstanceAuto, cfg.IPC.SingleInstance)
+	assert.Equal(t, LaunchConfig{FilesOnStartup: OpenAppendAndPlay, FilesOnHandoff: OpenAppend}, cfg.Launch)
 	assert.Equal(t, "default", cfg.TUI.Theme.Preset)
 	assert.Equal(t, ByteSize(512*1024*1024), cfg.Library.MaxArchiveMemberSize)
 }
@@ -46,6 +47,10 @@ enabled = true
 [ipc]
 single_instance = "auto"
 
+[launch]
+files_on_startup = "replace-and-play"
+files_on_handoff = "append-and-play-if-stopped"
+
 [tui]
 artwork_renderer = "kitty"
 
@@ -61,6 +66,7 @@ max_archive_member_size = "512MiB"
 		"TMUS_AUDIO_SAMPLE_RATE":               "48000",
 		"TMUS_MPRIS_ENABLED":                   "false",
 		"TMUS_IPC_SINGLE_INSTANCE":             "off",
+		"TMUS_LAUNCH_FILES_ON_HANDOFF":         "replace",
 		"TMUS_TUI_ARTWORK_RENDERER":            "blocks",
 		"TMUS_TUI_THEME_PRESET":                "catppuccin-latte",
 		"TMUS_LIBRARY_MAX_ARCHIVE_MEMBER_SIZE": "1GiB",
@@ -69,6 +75,7 @@ max_archive_member_size = "512MiB"
 	assert.Equal(t, 48000, cfg.Audio.SampleRate)
 	assert.False(t, cfg.MPRIS.Enabled)
 	assert.Equal(t, SingleInstanceOff, cfg.IPC.SingleInstance)
+	assert.Equal(t, LaunchConfig{FilesOnStartup: OpenReplaceAndPlay, FilesOnHandoff: OpenReplace}, cfg.Launch)
 	assert.Equal(t, "blocks", cfg.TUI.ArtworkRenderer)
 	assert.Equal(t, "catppuccin-latte", cfg.TUI.Theme.Preset)
 	assert.Equal(t, ByteSize(1024*1024*1024), cfg.Library.MaxArchiveMemberSize)
@@ -130,6 +137,24 @@ func TestArtworkRendererValidation(t *testing.T) {
 	assert.ErrorContains(t, cfg.Validate(), "tui.artwork_renderer")
 }
 
+func TestLaunchActionValidation(t *testing.T) {
+	for _, action := range []OpenAction{OpenAppend, OpenAppendAndPlay, OpenAppendAndPlayIfStopped, OpenReplace, OpenReplaceAndPlay} {
+		t.Run(string(action), func(t *testing.T) {
+			cfg := Default()
+			cfg.Launch = LaunchConfig{FilesOnStartup: action, FilesOnHandoff: action}
+			assert.NoError(t, cfg.Validate())
+		})
+	}
+
+	cfg := Default()
+	cfg.Launch.FilesOnStartup = "unsupported"
+	assert.ErrorContains(t, cfg.Validate(), "launch.files_on_startup")
+
+	cfg = Default()
+	cfg.Launch.FilesOnHandoff = ""
+	assert.ErrorContains(t, cfg.Validate(), "launch.files_on_handoff")
+}
+
 func TestLoadIgnoresLegacyArtworkAspect(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(path, []byte("[tui]\nartwork_aspect = 1.5\nartwork_renderer = 'blocks'\n"), 0o600))
@@ -182,6 +207,9 @@ func TestWriteDefaultIncludesLibraryConfig(t *testing.T) {
 	assert.Contains(t, string(data), `max_archive_member_size = '512MiB'`)
 	assert.Contains(t, string(data), "[ipc]")
 	assert.Contains(t, string(data), "single_instance = 'auto'")
+	assert.Contains(t, string(data), "[launch]")
+	assert.Contains(t, string(data), "files_on_startup = 'append-and-play'")
+	assert.Contains(t, string(data), "files_on_handoff = 'append'")
 	assert.Contains(t, string(data), "[tui.theme]")
 	assert.Contains(t, string(data), "preset = 'default'")
 	assert.NotContains(t, string(data), "primary =")

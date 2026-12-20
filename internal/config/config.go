@@ -129,6 +129,7 @@ type Config struct {
 	Audio   AudioConfig   `toml:"audio"`
 	MPRIS   MPRISConfig   `toml:"mpris"`
 	IPC     IPCConfig     `toml:"ipc"`
+	Launch  LaunchConfig  `toml:"launch"`
 	TUI     TUIConfig     `toml:"tui"`
 	Lyrics  LyricsConfig  `toml:"lyrics"`
 	Cache   CacheConfig   `toml:"cache"`
@@ -148,6 +149,10 @@ func Default() Config {
 		},
 		IPC: IPCConfig{
 			SingleInstance: SingleInstanceAuto,
+		},
+		Launch: LaunchConfig{
+			FilesOnStartup: OpenAppendAndPlay,
+			FilesOnHandoff: OpenAppend,
 		},
 		TUI: TUIConfig{
 			FPS:             60,
@@ -246,6 +251,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.IPC.Validate(); err != nil {
+		return err
+	}
+	if err := c.Launch.Validate(); err != nil {
 		return err
 	}
 	if err := c.TUI.Validate(); err != nil {

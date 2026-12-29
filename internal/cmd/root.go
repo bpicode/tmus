@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/bpicode/tmus/internal/app/core"
+	"github.com/bpicode/tmus/internal/config"
 	"github.com/bpicode/tmus/internal/integration/ipc"
 	"github.com/bpicode/tmus/internal/integration/mpris"
 	"github.com/spf13/cobra"
@@ -34,7 +35,9 @@ var rootCmd = &cobra.Command{
 		playerApp := core.New(cfg)
 		defer playerApp.ShutdownAndWait()
 
-		if err := ipcSession.Serve(playerApp); err != nil {
+		if err := ipcSession.Serve(func(paths []string) error {
+			return playerApp.OpenFiles(paths, config.OpenAppend)
+		}); err != nil {
 			return fmt.Errorf("serve ipc: %w", err)
 		}
 

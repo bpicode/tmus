@@ -4,11 +4,8 @@ package ipc
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
-	"strings"
 	"sync"
 
-	"github.com/bpicode/tmus/internal/app/core"
 	"github.com/bpicode/tmus/internal/app/library"
 	"github.com/bpicode/tmus/internal/config"
 )
@@ -27,15 +24,8 @@ type sessionBackend interface {
 	Close() error
 }
 
-// requestHandler owns the application semantics of an IPC request. Backends
-// are responsible for delivering requests and representing returned errors.
+// requestHandler receives requests decoded by the transport.
 type requestHandler func(request) error
-
-// requestTarget is the application surface needed to apply a handoff request.
-type requestTarget interface {
-	Library() *library.Library
-	Dispatch(core.Command) error
-}
 
 // Session represents the result of negotiating single-instance IPC.
 //
@@ -87,9 +77,9 @@ func (s *Session) Handled() bool {
 	return s != nil && s.handled
 }
 
-// Serve starts handling handoff requests for the application. It may be called
-// at most once and must not be called when Handled reports true.
-func (s *Session) Serve(appRef *core.App) error {
+// Serve delivers file arguments to openFiles. Requests may arrive concurrently.
+// Serve may be called at most once and only when Handled reports false.
+func (s *Session) Serve(openFiles func([]string) error) error {
 	if s == nil {
 		return errors.New("ipc session is nil")
 	}
@@ -106,8 +96,8 @@ func (s *Session) Serve(appRef *core.App) error {
 	if s.served {
 		return errAlreadyServed
 	}
-	if s.backend != nil && appRef == nil {
-		return errors.New("app is nil")
+	if s.backend != nil && openFiles == nil {
+		return errors.New("file handler is nil")
 	}
 
 	s.served = true
@@ -115,7 +105,13 @@ func (s *Session) Serve(appRef *core.App) error {
 		return nil
 	}
 	return s.backend.Serve(func(req request) error {
-		return handleRequest(appRef, req)
+		if len(req.Paths) == 0 {
+			return nil
+		}
+		if err := openFiles(req.Paths); err != nil {
+			return fmt.Errorf("open handed-off files: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -144,58 +140,12 @@ type request struct {
 	Paths []string `json:"paths"`
 }
 
-// newRequest resolves filesystem paths in the sending process so relative
-// arguments keep their meaning after crossing into a process with another
-// working directory. URLs remain unchanged.
+// newRequest resolves relative filesystem paths in the sending process.
+// URIs are passed through as supplied.
 func newRequest(paths []string) request {
 	normalized := make([]string, len(paths))
 	for i, path := range paths {
-		normalized[i] = normalizeInputPath(path)
+		normalized[i] = library.AbsolutePath(path)
 	}
 	return request{Paths: normalized}
-}
-
-// handleRequest applies transport-independent handoff behavior. Keeping it in
-// the common package ensures every backend resolves and dispatches paths in the
-// same way.
-func handleRequest(appRef requestTarget, req request) error {
-	tracks := buildTracks(appRef.Library(), req.Paths)
-	if len(tracks) == 0 {
-		return nil
-	}
-	if err := appRef.Dispatch(core.Command{Type: core.CmdAddAll, Tracks: tracks}); err != nil {
-		return fmt.Errorf("dispatch handed-off tracks: %w", err)
-	}
-	return nil
-}
-
-func buildTracks(lib *library.Library, paths []string) []core.Track {
-	if len(paths) == 0 {
-		return nil
-	}
-	if lib == nil {
-		lib = library.New(library.DefaultOptions())
-	}
-	tracks := make([]core.Track, 0, len(paths))
-	for _, value := range paths {
-		entry, err := lib.EntryFromPath(normalizeInputPath(value))
-		if err == nil && entry.IsAudio() {
-			tracks = append(tracks, core.Track{
-				Name: entry.Name(),
-				Path: entry.Path(),
-			})
-		}
-	}
-	return tracks
-}
-
-func normalizeInputPath(value string) string {
-	if value == "" || strings.Contains(value, "://") {
-		return value
-	}
-	path := filepath.Clean(value)
-	if abs, err := filepath.Abs(path); err == nil {
-		return abs
-	}
-	return path
 }

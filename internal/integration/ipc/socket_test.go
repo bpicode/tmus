@@ -134,26 +134,32 @@ func TestUnixSocketSessionHandsOffToPrimaryInstance(t *testing.T) {
 	}
 	require.NoError(t, err)
 	require.False(t, primary.Handled())
-	t.Cleanup(func() { assert.NoError(t, primary.Close()) })
-
 	appCfg := config.Default()
 	appCfg.Cache.Dir = t.TempDir()
 	appCfg.Lyrics.LrcLib.Enabled = false
 	appRef := core.New(appCfg)
 	t.Cleanup(appRef.ShutdownAndWait)
-	require.NoError(t, primary.Serve(appRef))
+	t.Cleanup(func() { assert.NoError(t, primary.Close()) })
+	appRef.Restore([]core.Track{{Path: "previous.mp3"}}, 0, core.QueueModeLinear)
+	require.NoError(t, primary.Serve(func(paths []string) error {
+		return appRef.OpenFiles(paths, config.OpenReplace)
+	}))
+	secondary, err := Open(ipcCfg, nil)
+	require.NoError(t, err)
+	require.True(t, secondary.Handled())
+	require.NoError(t, secondary.Close())
+	assert.Equal(t, "previous.mp3", appRef.State().Playlist[0].Path)
 
 	audioPath := filepath.Join(t.TempDir(), "song.mp3")
 	require.NoError(t, os.WriteFile(audioPath, nil, 0o600))
-	secondary, err := Open(ipcCfg, []string{audioPath})
+	secondary, err = Open(ipcCfg, []string{audioPath})
 	require.NoError(t, err)
 	require.True(t, secondary.Handled())
 	require.NoError(t, secondary.Close())
 
-	assert.Eventually(t, func() bool {
-		playlist := appRef.State().Playlist
-		return len(playlist) == 1 && playlist[0].Path == audioPath
-	}, time.Second, 10*time.Millisecond)
+	playlist := appRef.State().Playlist
+	require.Len(t, playlist, 1)
+	assert.Equal(t, audioPath, playlist[0].Path)
 }
 
 func TestAutoClaimsUnixSocketWhenSupported(t *testing.T) {

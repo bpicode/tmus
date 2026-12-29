@@ -6,6 +6,19 @@ import (
 	"strings"
 )
 
+// AbsolutePath resolves a local path against the working directory.
+// URIs and empty paths are returned as supplied.
+func AbsolutePath(value string) string {
+	if value == "" || strings.Contains(value, "://") {
+		return value
+	}
+	path := filepath.Clean(value)
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
 func splitArchivePath(scheme, value string) (archivePath, inner string, err error) {
 	if trimmed, ok := strings.CutPrefix(value, fmt.Sprintf("arch://%s:", scheme)); ok {
 		archivePath, inner, _ = strings.Cut(trimmed, "::")

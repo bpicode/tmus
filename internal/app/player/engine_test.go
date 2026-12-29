@@ -2,13 +2,50 @@ package player
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/gopxl/beep/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestStopCancelsPendingTrackOpen(t *testing.T) {
+	opening := make(chan struct{})
+	canceled := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(opening)
+		<-r.Context().Done()
+		close(canceled)
+	}))
+	t.Cleanup(server.Close)
+	engine := NewEngine(Options{SampleRate: 44100})
+	t.Cleanup(engine.CloseAndWait)
+	playbackID := engine.Play(server.URL + "/pending.mp3")
+	require.NotZero(t, playbackID)
+	select {
+	case <-opening:
+	case <-time.After(time.Second):
+		t.Fatal("playback request did not reach the server")
+	}
+	engine.Stop()
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("stop did not cancel the pending request")
+	}
+	select {
+	case event := <-engine.Events():
+		assert.Equal(t, EventTrackError, event.Type)
+		assert.Equal(t, playbackID, event.PlaybackID)
+	case <-time.After(time.Second):
+		t.Fatal("missing result from the pending request")
+	}
+}
 
 func TestEngineCloseAndWaitFinishesCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

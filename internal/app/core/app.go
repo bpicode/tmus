@@ -54,10 +54,12 @@ const (
 	CmdSelectPageDown
 	CmdSelectIndex
 	CmdPlayFromCursor
+	CmdPlayIfStopped
 	CmdNext
 	CmdPrev
 	CmdStop
 	CmdTogglePause
+	CmdPlayPause
 	CmdRemoveAt
 	CmdMoveUp
 	CmdMoveDown
@@ -126,9 +128,11 @@ type App struct {
 	queue  QueueStrategy
 	lib    *library.Library
 
-	lastVolume       int
-	nextTrackID      uint64
-	activePlaybackID uint64
+	lastVolume          int
+	nextTrackID         uint64
+	requestedPlaybackID uint64
+	activePlaybackID    uint64
+	pauseOnStart        bool
 
 	cmdChan      chan Command
 	commandWG    sync.WaitGroup
@@ -336,7 +340,7 @@ func (a *App) apply(cmd Command) {
 		}
 	case CmdClear:
 		a.clearPlaylist()
-		a.engine.Stop()
+		a.stopPlayback()
 	case CmdSelectUp:
 		a.selectUp()
 	case CmdSelectDown:
@@ -351,6 +355,11 @@ func (a *App) apply(cmd Command) {
 		a.selectPageDown(cmd.Count)
 	case CmdSelectIndex:
 		a.selectIndex(cmd.Index)
+	case CmdPlayIfStopped:
+		if a.requestedPlaybackID != 0 || a.state.Playback.State != PlaybackStopped {
+			break
+		}
+		fallthrough
 	case CmdPlayFromCursor:
 		index := a.playFromCursor()
 		if index >= 0 {
@@ -362,7 +371,7 @@ func (a *App) apply(cmd Command) {
 			a.playIndex(index)
 		} else {
 			a.stop()
-			a.engine.Stop()
+			a.stopPlayback()
 		}
 	case CmdPrev:
 		index := a.prev()
@@ -371,13 +380,21 @@ func (a *App) apply(cmd Command) {
 		}
 	case CmdStop:
 		a.stop()
-		a.engine.Stop()
-	case CmdTogglePause:
-		a.engine.TogglePause()
+		a.stopPlayback()
+	case CmdTogglePause, CmdPlayPause:
+		switch {
+		case a.state.Playback.State != PlaybackStopped:
+			a.engine.TogglePause()
+		case a.requestedPlaybackID != 0:
+			// The engine cannot drain commands while it opens the source.
+			a.pauseOnStart = !a.pauseOnStart
+		case cmd.Type == CmdPlayPause:
+			a.playIndex(a.playFromCursor())
+		}
 	case CmdRemoveAt:
 		removedPlaying, removed := a.removeAt(cmd.Index)
 		if removed && removedPlaying {
-			a.engine.Stop()
+			a.stopPlayback()
 		}
 	case CmdMoveUp:
 		a.moveUp()
@@ -430,11 +447,16 @@ func (a *App) commandLoop() {
 
 // HandlePlayerEvent updates state in response to a player event.
 func (a *App) HandlePlayerEvent(event player.Event) {
-	a.stateMu.RLock()
-	before := copyState(a.state)
-	a.stateMu.RUnlock()
+	a.handlePlayerEvent(event, false)
+}
 
+func (a *App) handlePlayerEvent(event player.Event, fromEngine bool) {
 	a.stateMu.Lock()
+	if fromEngine && event.PlaybackID != a.requestedPlaybackID {
+		a.stateMu.Unlock()
+		return
+	}
+	before := copyState(a.state)
 	switch event.Type {
 	case player.EventTrackEnded:
 		a.activePlaybackID = 0
@@ -464,6 +486,10 @@ func (a *App) HandlePlayerEvent(event player.Event) {
 			Duration:  event.Dur,
 		}
 		a.activePlaybackID = event.PlaybackID
+		if a.pauseOnStart {
+			a.pauseOnStart = false
+			a.engine.TogglePause()
+		}
 	case player.EventSourceMetadata:
 		if a.state.Playback.State != PlaybackStopped &&
 			a.state.Playback.Source == event.Path &&
@@ -492,11 +518,8 @@ func (a *App) HandlePlayerEvent(event player.Event) {
 	case player.EventTrackStopped:
 		a.resetPlaybackState()
 	}
-	a.stateMu.Unlock()
-
-	a.stateMu.RLock()
 	after := copyState(a.state)
-	a.stateMu.RUnlock()
+	a.stateMu.Unlock()
 	changes := DiffState(before, after)
 	if changes != StateChangeNone {
 		a.stateEvents.broadcast(StateEvent{
@@ -524,7 +547,7 @@ func (a *App) ShutdownAndWait() {
 
 func (a *App) forwardPlayerEvents() {
 	for event := range a.engine.Events() {
-		a.HandlePlayerEvent(event)
+		a.handlePlayerEvent(event, true)
 		a.playerEvents.broadcast(event)
 	}
 	a.playerEvents.close()
@@ -555,7 +578,14 @@ func copyState(s State) State {
 
 func (a *App) resetPlaybackState() {
 	a.state.Playback = Playback{State: PlaybackStopped}
+	a.requestedPlaybackID = 0
 	a.activePlaybackID = 0
+	a.pauseOnStart = false
+}
+
+func (a *App) stopPlayback() {
+	a.resetPlaybackState()
+	a.engine.Stop()
 }
 
 func (a *App) seekBy(offset time.Duration) {
@@ -572,7 +602,7 @@ func (a *App) seekBy(offset time.Duration) {
 			a.playIndex(index)
 		} else {
 			a.stop()
-			a.engine.Stop()
+			a.stopPlayback()
 		}
 		return
 	}
@@ -600,7 +630,8 @@ func (a *App) playIndex(index int) {
 	if index < 0 || index >= len(a.state.Playlist) {
 		return
 	}
-	a.engine.Play(a.state.Playlist[index].Path)
+	a.resetPlaybackState()
+	a.requestedPlaybackID = a.engine.Play(a.state.Playlist[index].Path)
 }
 
 func (a *App) setQueueMode(mode QueueMode) {

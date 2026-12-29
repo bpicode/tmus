@@ -45,10 +45,11 @@ const (
 )
 
 type command struct {
-	kind commandType
-	path string
-	pos  time.Duration
-	resp chan SeekResult
+	kind       commandType
+	path       string
+	playbackID uint64
+	pos        time.Duration
+	resp       chan SeekResult
 }
 
 // Options configures the audio engine.
@@ -79,6 +80,7 @@ type Engine struct {
 	playID      atomic.Uint64
 	paused      bool
 	current     string
+	currentID   uint64
 	volumeLevel int
 	sourceRate  beep.SampleRate
 	trackDur    time.Duration
@@ -120,18 +122,24 @@ func (e *Engine) Spectrum() SpectrumSnapshot {
 	return e.analyzer.latestSnapshot()
 }
 
-func (e *Engine) Play(path string) {
+// Play requests playback and returns the ID used by events for this request.
+func (e *Engine) Play(path string) uint64 {
 	if e.closed.Load() {
-		return
+		return 0
 	}
-	e.sendCommand(command{kind: cmdPlay, path: path})
+	id := e.invalidatePlayback()
+	if !e.sendCommand(command{kind: cmdPlay, path: path, playbackID: id}) {
+		return 0
+	}
+	return id
 }
 
 func (e *Engine) Stop() {
 	if e.closed.Load() {
 		return
 	}
-	e.sendCommand(command{kind: cmdStop})
+	id := e.invalidatePlayback()
+	e.sendCommand(command{kind: cmdStop, playbackID: id})
 }
 
 func (e *Engine) TogglePause() {
@@ -203,10 +211,11 @@ func (e *Engine) loop() {
 	for cmd := range e.cmdCh {
 		switch cmd.kind {
 		case cmdPlay:
-			e.playPath(cmd.path)
+			e.playPath(cmd.path, cmd.playbackID)
 		case cmdStop:
-			e.invalidatePlayback()
-			e.stopCurrent()
+			if e.playID.Load() == cmd.playbackID {
+				e.stopCurrent()
+			}
 		case cmdTogglePause:
 			e.togglePause()
 		case cmdSeek:
@@ -223,35 +232,38 @@ func (e *Engine) loop() {
 	}
 }
 
-func (e *Engine) playPath(uri string) {
-	if e.closed.Load() {
+func (e *Engine) playPath(uri string, playID uint64) {
+	if e.closed.Load() || e.playID.Load() != playID {
 		return
 	}
-	playID := e.nextPlaybackID()
 	e.stopCurrent()
 
-	playCtx, playCancel := context.WithCancel(e.ctx)
 	e.mu.Lock()
+	if e.closed.Load() || e.playID.Load() != playID {
+		e.mu.Unlock()
+		return
+	}
+	playCtx, playCancel := context.WithCancel(e.ctx)
 	e.playCancel = playCancel
 	e.mu.Unlock()
 
 	entry, err := e.lib.EntryFromPath(uri)
 	if err != nil {
-		e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: err})
+		e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: err, PlaybackID: playID})
 		return
 	}
 	audioSource, err := entry.Open(playCtx)
 	if err != nil {
-		e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: err})
+		e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: err, PlaybackID: playID})
 		return
 	}
 	streamer, format, err := decodeSource(audioSource)
 	if err != nil {
-		e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: err})
+		e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: err, PlaybackID: playID})
 		return
 	}
 
-	if e.closed.Load() {
+	if playCtx.Err() != nil {
 		_ = streamer.Close()
 		return
 	}
@@ -261,7 +273,7 @@ func (e *Engine) playPath(uri string) {
 		buffer := targetRate.N(e.bufferDur)
 		if err := speaker.Init(targetRate, buffer); err != nil {
 			_ = streamer.Close()
-			e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: fmt.Errorf("init speaker: %w", err)})
+			e.sendEvent(Event{Type: EventTrackError, Path: uri, Err: fmt.Errorf("init speaker: %w", err), PlaybackID: playID})
 			return
 		}
 		e.sampleRate = targetRate
@@ -270,6 +282,11 @@ func (e *Engine) playPath(uri string) {
 	trackDur := durationFor(streamer, format)
 
 	e.mu.Lock()
+	if playCtx.Err() != nil {
+		e.mu.Unlock()
+		_ = streamer.Close()
+		return
+	}
 	e.streamer = streamer
 	playStreamer := beep.Streamer(streamer)
 	if format.SampleRate != e.sampleRate {
@@ -287,6 +304,7 @@ func (e *Engine) playPath(uri string) {
 	e.ctrl = &beep.Ctrl{Streamer: vol, Paused: false}
 	e.paused = false
 	e.current = uri
+	e.currentID = playID
 	e.mu.Unlock()
 
 	e.sendEvent(Event{Type: EventTrackStarted, Path: uri, Dur: trackDur, PlaybackID: playID})
@@ -303,13 +321,14 @@ func (e *Engine) playPath(uri string) {
 		}
 		if streamErr != nil {
 			e.sendEvent(Event{
-				Type: EventTrackError,
-				Path: uri,
-				Err:  fmt.Errorf("stream playback: %w", streamErr),
+				Type:       EventTrackError,
+				Path:       uri,
+				Err:        fmt.Errorf("stream playback: %w", streamErr),
+				PlaybackID: playID,
 			})
 			return
 		}
-		e.sendEvent(Event{Type: EventTrackEnded, Path: uri})
+		e.sendEvent(Event{Type: EventTrackEnded, Path: uri, PlaybackID: playID})
 	})))
 }
 
@@ -351,10 +370,12 @@ func (e *Engine) stopCurrent() {
 	}
 	streamer := e.streamer
 	current := e.current
+	currentID := e.currentID
 	e.ctrl = nil
 	e.streamer = nil
 	e.volume = nil
 	e.current = ""
+	e.currentID = 0
 	e.paused = false
 	e.sourceRate = 0
 	e.trackDur = 0
@@ -366,7 +387,7 @@ func (e *Engine) stopCurrent() {
 		_ = streamer.Close()
 	}
 	if current != "" {
-		e.sendEvent(Event{Type: EventTrackStopped, Path: current})
+		e.sendEvent(Event{Type: EventTrackStopped, Path: current, PlaybackID: currentID})
 	}
 }
 
@@ -374,6 +395,7 @@ func (e *Engine) togglePause() {
 	e.mu.Lock()
 	ctrl := e.ctrl
 	current := e.current
+	currentID := e.currentID
 	e.mu.Unlock()
 
 	if ctrl == nil {
@@ -389,9 +411,9 @@ func (e *Engine) togglePause() {
 	e.mu.Unlock()
 
 	if ctrl.Paused {
-		e.sendEvent(Event{Type: EventTrackPaused, Path: current})
+		e.sendEvent(Event{Type: EventTrackPaused, Path: current, PlaybackID: currentID})
 	} else {
-		e.sendEvent(Event{Type: EventTrackResumed, Path: current})
+		e.sendEvent(Event{Type: EventTrackResumed, Path: current, PlaybackID: currentID})
 	}
 }
 
@@ -448,10 +470,6 @@ func (e *Engine) sendEvent(event Event) {
 	}
 }
 
-func (e *Engine) nextPlaybackID() uint64 {
-	return e.playID.Add(1)
-}
-
 func applyVolume(vol *effects.Volume, level int) {
 	if level <= 0 {
 		vol.Silent = true
@@ -472,6 +490,12 @@ func volumeToExponent(level int) float64 {
 	return minExp + (float64(level-1) * (0 - minExp) / 99)
 }
 
-func (e *Engine) invalidatePlayback() {
-	e.playID.Add(1)
+func (e *Engine) invalidatePlayback() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	id := e.playID.Add(1)
+	if e.playCancel != nil {
+		e.playCancel()
+	}
+	return id
 }

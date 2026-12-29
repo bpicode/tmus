@@ -149,7 +149,7 @@ func (s *Service) Play() *dbus.Error {
 	case core.PlaybackPaused:
 		return s.dispatch(core.Command{Type: core.CmdTogglePause})
 	case core.PlaybackStopped:
-		return s.dispatch(core.Command{Type: core.CmdPlayFromCursor})
+		return s.dispatch(core.Command{Type: core.CmdPlayIfStopped})
 	default:
 		return nil
 	}
@@ -166,11 +166,7 @@ func (s *Service) Pause() *dbus.Error {
 
 // PlayPause toggles playback state.
 func (s *Service) PlayPause() *dbus.Error {
-	state := s.app.State()
-	if state.Playback.State == core.PlaybackStopped {
-		return s.dispatch(core.Command{Type: core.CmdPlayFromCursor})
-	}
-	return s.dispatch(core.Command{Type: core.CmdTogglePause})
+	return s.dispatch(core.Command{Type: core.CmdPlayPause})
 }
 
 // Stop stops playback.

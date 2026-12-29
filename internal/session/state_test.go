@@ -64,3 +64,30 @@ name = "Two"
 	assert.NotContains(t, string(data), "focus =")
 	assert.NotContains(t, string(data), "hidden =")
 }
+
+func TestRestoreSelectionWithEmptyPlaylistEntries(t *testing.T) {
+	playlist := []Track{{}, {Path: "one.flac"}, {Path: "two.flac"}}
+	tests := []struct {
+		name       string
+		cursor     int
+		playing    int
+		wantCursor int
+	}{
+		{name: "select saved track", cursor: 1, playing: 2, wantCursor: 0},
+		{name: "skip empty selection", cursor: 0, playing: 2, wantCursor: 1},
+		{name: "fall back to last playing track", cursor: -1, playing: 2, wantCursor: 1},
+		{name: "default to first surviving track", cursor: 0, playing: 0, wantCursor: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := core.New(config.Default())
+			t.Cleanup(app.ShutdownAndWait)
+			saved := Player{Cursor: tt.cursor, Playing: tt.playing, Playlist: playlist}
+			saved.Restore(app)
+
+			state := app.State()
+			require.Len(t, state.Playlist, 2)
+			assert.Equal(t, tt.wantCursor, state.Cursor)
+		})
+	}
+}

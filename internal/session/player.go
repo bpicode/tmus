@@ -5,9 +5,16 @@ import "github.com/bpicode/tmus/internal/app/core"
 // Restore applies the saved player state without starting playback.
 func (p Player) Restore(app *core.App) {
 	tracks := make([]core.Track, 0, len(p.Playlist))
-	for _, entry := range p.Playlist {
+	cursor, playing := -1, -1
+	for i, entry := range p.Playlist {
 		if entry.Path == "" {
 			continue
+		}
+		if i == p.Cursor {
+			cursor = len(tracks)
+		}
+		if i == p.Playing {
+			playing = len(tracks)
 		}
 		name := entry.Name
 		if name == "" {
@@ -20,9 +27,8 @@ func (p Player) Restore(app *core.App) {
 			Album: entry.Album, Duration: entry.Duration,
 		})
 	}
-	cursor := p.Cursor
-	if cursor < 0 || cursor >= len(tracks) {
-		cursor = p.Playing
+	if cursor < 0 {
+		cursor = playing
 	}
 	app.Restore(tracks, cursor, ParseQueueMode(p.QueueMode))
 	volume := core.DefaultVolume

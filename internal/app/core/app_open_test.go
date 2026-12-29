@@ -94,7 +94,7 @@ func TestOpenFilesReplacesWithRecognizedPaths(t *testing.T) {
 	require.Len(t, playlist, 4)
 	assert.Equal(t, filepath.Join(dir, "missing.mp3"), playlist[0].Path)
 	assert.Equal(t, remote, playlist[1].Path)
-	assert.Equal(t, archive, playlist[2].Path)
+	assert.Equal(t, "arch://zip:"+filepath.Join(dir, "songs.zip")+"::track.mp3", playlist[2].Path)
 	assert.Equal(t, filepath.Join(dir, "station.stream"), playlist[3].Path)
 }
 

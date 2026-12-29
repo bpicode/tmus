@@ -140,8 +140,7 @@ type request struct {
 	Paths []string `json:"paths"`
 }
 
-// newRequest resolves relative filesystem paths in the sending process.
-// URIs are passed through as supplied.
+// newRequest resolves local paths and archive filenames in the sending process.
 func newRequest(paths []string) request {
 	normalized := make([]string, len(paths))
 	for i, path := range paths {

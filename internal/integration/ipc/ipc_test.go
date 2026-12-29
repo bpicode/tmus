@@ -96,6 +96,6 @@ func TestNewRequestPreservesSenderPathMeaning(t *testing.T) {
 	assert.Equal(t, []string{
 		filepath.Join(senderDir, "song.mp3"),
 		"https://example.com/radio.mp3",
-		"arch://zip:album.zip::track.mp3",
+		"arch://zip:" + filepath.Join(senderDir, "album.zip") + "::track.mp3",
 	}, req.Paths)
 }

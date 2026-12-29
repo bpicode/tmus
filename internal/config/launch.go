@@ -4,8 +4,8 @@ import "fmt"
 
 // LaunchConfig controls how files passed to tmus are opened.
 type LaunchConfig struct {
-	FilesOnStartup OpenAction `toml:"files_on_startup" comment:"Action for files passed to a new player."`
-	FilesOnHandoff OpenAction `toml:"files_on_handoff" comment:"Action this player uses for file handoffs. Actions: append, append-and-play, append-and-play-if-stopped, replace, replace-and-play."`
+	FilesOnStartup OpenAction `toml:"files_on_startup" comment:"Action when the invocation starts a new player."`
+	FilesOnHandoff OpenAction `toml:"files_on_handoff" comment:"Action this running player uses for files handed off from another invocation."`
 }
 
 // Validate checks both file actions.

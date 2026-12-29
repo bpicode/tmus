@@ -11,23 +11,13 @@ import (
 	"github.com/bpicode/tmus/internal/ui/view"
 )
 
-// Run restores the session, starts the TUI, and saves the resulting state.
-func Run(appRef *core.App, startDir string, cfg config.TUIConfig, files []string) error {
-	defer appRef.ShutdownAndWait()
-	statePath, pathErr := session.DefaultPath()
-	saved, err := session.Load(statePath)
-	if err != nil {
-		saved = session.State{}
-	}
-	saved.Player.Restore(appRef)
-	if err := appRef.OpenFiles(files, config.OpenAppendAndPlay); err != nil {
-		return fmt.Errorf("open startup files: %w", err)
-	}
-
-	m, err := view.NewModel(appRef, startDir, saved, cfg, theme.Resolve(cfg.Theme))
+// Run starts the TUI and records its preferences when it exits successfully.
+func Run(appRef *core.App, startDir string, cfg config.TUIConfig, saved *session.State) error {
+	m, err := view.NewModel(appRef, startDir, *saved, cfg, theme.Resolve(cfg.Theme))
 	if err != nil {
 		return fmt.Errorf("create view: %w", err)
 	}
+	defer m.Shutdown()
 	protocol := tea.ImageProtocolAuto
 	switch cfg.ArtworkRenderer {
 	case "kitty":
@@ -40,15 +30,9 @@ func Run(appRef *core.App, startDir string, cfg config.TUIConfig, files []string
 		protocol = tea.ImageProtocolHalfBlocks
 	}
 	_, err = tea.NewProgram(m, tea.WithFPS(cfg.FPS), tea.WithImageProtocol(protocol)).Run()
-	m.Shutdown()
-	appRef.ShutdownAndWait()
 	if err != nil {
 		return err
 	}
-	if pathErr != nil {
-		return pathErr
-	}
-	saved.Player = session.PlayerFromState(appRef.State())
 	saved.Browser, saved.Lyrics = m.Preferences()
-	return session.Save(statePath, saved)
+	return nil
 }

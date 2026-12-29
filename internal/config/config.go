@@ -129,7 +129,7 @@ type Config struct {
 	Audio   AudioConfig   `toml:"audio"`
 	MPRIS   MPRISConfig   `toml:"mpris"`
 	IPC     IPCConfig     `toml:"ipc"`
-	Launch  LaunchConfig  `toml:"launch"`
+	Launch  LaunchConfig  `toml:"launch" comment:"Actions for files passed to tmus on the command line. Both settings accept the following values.\nappend adds files and keeps the current playback state.\nappend-and-play appends files and starts the first new track.\nappend-and-play-if-stopped appends files and starts the first new track only if playback is stopped.\nA paused track or a track that is still opening counts as active.\nreplace replaces the playlist and stops playback.\nreplace-and-play replaces the playlist and starts the first new track.\nA path may be queued even when its file is missing."`
 	TUI     TUIConfig     `toml:"tui"`
 	Lyrics  LyricsConfig  `toml:"lyrics"`
 	Cache   CacheConfig   `toml:"cache"`

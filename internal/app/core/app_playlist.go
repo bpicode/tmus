@@ -5,6 +5,14 @@ import (
 	"slices"
 )
 
+func (a *App) addTracks(tracks ...Track) []Track {
+	first := len(a.state.Playlist)
+	for _, track := range tracks {
+		a.addTrack(track)
+	}
+	return slices.Clone(a.state.Playlist[first:])
+}
+
 func (a *App) addTrack(track Track) {
 	if track.Path == "" {
 		return
@@ -20,7 +28,6 @@ func (a *App) addTrack(track Track) {
 		a.state.Cursor = len(a.state.Playlist) - 1
 	}
 	a.state.PlaylistErr = nil
-	a.enqueueMetadataRead(track)
 }
 
 func (a *App) clearPlaylist() {

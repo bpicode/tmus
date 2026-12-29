@@ -39,26 +39,25 @@ func (a *App) OpenFiles(paths []string, action config.OpenAction) error {
 	}
 }
 
-func (a *App) openTracks(tracks []Track, action config.OpenAction) {
+func (a *App) openTracks(tracks []Track, action config.OpenAction) []Track {
 	switch action {
 	case config.OpenReplace, config.OpenReplaceAndPlay:
 		a.clearPlaylist()
 	}
 	first := len(a.state.Playlist)
-	for _, track := range tracks {
-		a.addTrack(track)
-	}
+	added := a.addTracks(tracks...)
 
 	switch action {
 	case config.OpenReplace:
 		a.stopPlayback()
 	case config.OpenAppendAndPlayIfStopped:
 		if a.requestedPlaybackID != 0 || a.state.Playback.State != PlaybackStopped {
-			return
+			return added
 		}
 		fallthrough
 	case config.OpenAppendAndPlay, config.OpenReplaceAndPlay:
 		a.selectIndex(first)
 		a.playIndex(a.playFromCursor())
 	}
+	return added
 }

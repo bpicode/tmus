@@ -330,20 +330,24 @@ func (a *App) SubscribeStateEvents() (<-chan StateEvent, func()) {
 	return a.stateEvents.subscribe()
 }
 
-// apply executes a command and reports the changes it made.
-func (a *App) apply(cmd Command) StateChange {
+// apply executes a command and returns its state changes and newly added tracks.
+func (a *App) apply(cmd Command) (StateChange, []Track) {
+	if cmd.Type == CmdRequestMetadata {
+		a.requestMetadata(cmd.TrackID, cmd.Path, cmd.Scope)
+		return StateChangeNone, nil
+	}
+
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
 	before := copyState(a.state)
+	var added []Track
 	switch cmd.Type {
 	case CmdAdd:
-		a.addTrack(cmd.Track)
+		added = a.addTracks(cmd.Track)
 	case CmdAddAll:
-		for _, track := range cmd.Tracks {
-			a.addTrack(track)
-		}
+		added = a.addTracks(cmd.Tracks...)
 	case cmdOpenTracks:
-		a.openTracks(cmd.Tracks, cmd.openAction)
+		added = a.openTracks(cmd.Tracks, cmd.openAction)
 	case CmdClear:
 		a.clearPlaylist()
 		a.stopPlayback()
@@ -418,12 +422,10 @@ func (a *App) apply(cmd Command) StateChange {
 		a.setVolume(cmd.Volume)
 	case CmdSeekBy:
 		a.seekBy(cmd.Offset)
-	case CmdRequestMetadata:
-		a.requestMetadata(cmd.TrackID, cmd.Path, cmd.Scope)
 	case CmdRequestLyrics:
 		a.requestLyrics(cmd.TrackID, cmd.Path)
 	}
-	return DiffState(before, a.state)
+	return DiffState(before, a.state), added
 }
 
 func (a *App) commandLoop() {
@@ -433,7 +435,7 @@ func (a *App) commandLoop() {
 			a.closeStateSubscribers()
 			return
 		case cmd := <-a.cmdChan:
-			changes := a.apply(cmd)
+			changes, added := a.apply(cmd)
 			if changes != StateChangeNone {
 				a.stateEvents.broadcast(StateEvent{
 					Source:  StateEventCommand,
@@ -443,6 +445,10 @@ func (a *App) commandLoop() {
 			}
 			if cmd.done != nil {
 				close(cmd.done)
+			}
+			// A full metadata queue needs the state lock free to drain results.
+			for _, track := range added {
+				a.enqueueMetadataRead(track)
 			}
 		}
 	}

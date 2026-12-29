@@ -1,9 +1,12 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/bpicode/tmus/internal/app/library"
 	"github.com/bpicode/tmus/internal/app/player"
 	"github.com/bpicode/tmus/internal/config"
 	"github.com/stretchr/testify/assert"
@@ -93,6 +96,33 @@ func TestOpenFilesReplacesWithRecognizedPaths(t *testing.T) {
 	assert.Equal(t, remote, playlist[1].Path)
 	assert.Equal(t, archive, playlist[2].Path)
 	assert.Equal(t, filepath.Join(dir, "station.stream"), playlist[3].Path)
+}
+
+func TestOpenFilesWithMoreTracksThanMetadataQueue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "song.mp3")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	app := New(config.Default())
+	t.Cleanup(app.ShutdownAndWait)
+	app.putCachedMetadata(path, MetadataBasic, library.Metadata{Title: "Tagged track"})
+
+	paths := make([]string, 2*cap(app.metadataQueue))
+	for i := range paths {
+		paths[i] = path
+	}
+	done := make(chan error, 1)
+	go func() { done <- app.OpenFiles(paths, config.OpenAppend) }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("opening files blocked on the metadata queues")
+	}
+	state := app.State()
+	require.Len(t, state.Playlist, len(paths))
+	require.Eventually(t, func() bool {
+		state := app.State()
+		return state.Playlist[len(paths)-1].Title == "Tagged track"
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestSupersededPlaybackEventsLeaveNewRequestAlone(t *testing.T) {

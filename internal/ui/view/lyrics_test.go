@@ -10,7 +10,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/bpicode/tmus/internal/app/core"
 	applyrics "github.com/bpicode/tmus/internal/app/lyrics"
-	"github.com/bpicode/tmus/internal/ui/view"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -102,18 +101,12 @@ func TestModelLyricsScrollAndFollowSetting(t *testing.T) {
 	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
-	require.NoError(t, m.SaveState())
-	path, err := view.DefaultPath()
-	require.NoError(t, err)
-	saved, err := view.Load(path)
-	require.NoError(t, err)
-	assert.True(t, saved.Lyrics.FollowLine, "f changes the setting only while Lyrics is active")
+	_, lyrics := m.Preferences()
+	assert.True(t, lyrics.FollowLine, "f changes the setting only while Lyrics is active")
 	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
-	require.NoError(t, m.SaveState())
-	saved, err = view.Load(path)
-	require.NoError(t, err)
-	assert.False(t, saved.Lyrics.FollowLine)
+	_, lyrics = m.Preferences()
+	assert.False(t, lyrics.FollowLine)
 }
 
 func TestModelLyricsUsesLastSnapshot(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/bpicode/tmus/internal/app/core"
 	"github.com/bpicode/tmus/internal/config"
+	"github.com/bpicode/tmus/internal/session"
 	"github.com/bpicode/tmus/internal/ui/components/notification"
 	"github.com/bpicode/tmus/internal/ui/components/tabs"
 	"github.com/bpicode/tmus/internal/ui/theme"
@@ -31,9 +32,8 @@ type Model struct {
 	styles        styles
 }
 
-// NewModel creates the tabbed player. It restores
-// saved state, uses startDir when supplied, and opens supplied audio files.
-func NewModel(appRef *core.App, startDir string, openFiles []string, cfg config.TUIConfig, th theme.Theme) (*Model, error) {
+// NewModel creates the tabbed player with the saved terminal preferences.
+func NewModel(appRef *core.App, startDir string, saved session.State, cfg config.TUIConfig, th theme.Theme) (*Model, error) {
 	tabStyles := tabs.DefaultStyles()
 	tabStyles.ActiveTab = lipgloss.NewStyle().Bold(true).Foreground(th.Primary)
 	tabStyles.InactiveTab = lipgloss.NewStyle().Foreground(th.Muted)
@@ -49,10 +49,6 @@ func NewModel(appRef *core.App, startDir string, openFiles []string, cfg config.
 		return nil, err
 	}
 	tabModel.Focus()
-	saved, err := loadState()
-	if err != nil {
-		saved = State{}
-	}
 	m := &Model{
 		app: appRef, tabs: tabModel, styles: newStyles(th),
 		notifications: notification.New(notification.WithStyles(newNotificationStyles(th))),
@@ -67,8 +63,6 @@ func NewModel(appRef *core.App, startDir string, openFiles []string, cfg config.
 		}),
 		help: help.NewModel(th),
 	}
-	m.restorePlayer(saved.Player)
-	m.openFiles(openFiles)
 	m.playlist.Show(true)
 	m.playlist.Focus(true)
 	return m, nil

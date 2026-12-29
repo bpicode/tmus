@@ -1,4 +1,5 @@
-package view
+// Package session persists player and terminal preferences across launches.
+package session
 
 import (
 	"errors"
@@ -11,7 +12,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// State captures UI-related state persisted across runs.
+// State captures the player and terminal preferences persisted across runs.
 type State struct {
 	Browser Browser `toml:"browser"`
 	Player  Player  `toml:"player"`
@@ -132,12 +133,4 @@ func ParseQueueMode(value string) core.QueueMode {
 	default:
 		return core.QueueModeLinear
 	}
-}
-
-func loadState() (State, error) {
-	statePath, err := DefaultPath()
-	if err != nil {
-		return State{}, err
-	}
-	return Load(statePath)
 }

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -16,6 +14,7 @@ import (
 	"github.com/bpicode/tmus/internal/app/core"
 	"github.com/bpicode/tmus/internal/app/library"
 	"github.com/bpicode/tmus/internal/config"
+	"github.com/bpicode/tmus/internal/session"
 	"github.com/bpicode/tmus/internal/ui/components/notification"
 	"github.com/bpicode/tmus/internal/ui/components/tabs"
 	"github.com/bpicode/tmus/internal/ui/theme"
@@ -113,15 +112,14 @@ func TestModelHelp(t *testing.T) {
 	assert.IsType(t, tea.QuitMsg{}, cmd())
 }
 
-func newModelTest(t *testing.T, files ...string) (*view.Model, *core.App) {
+func newModelTest(t *testing.T) (*view.Model, *core.App) {
 	t.Helper()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := config.Default()
 	cfg.Cache.Dir = t.TempDir()
 	cfg.Lyrics.LrcLib.Enabled = false
 	app := core.New(cfg)
 	t.Cleanup(app.ShutdownAndWait)
-	m, err := view.NewModel(app, t.TempDir(), files, cfg.TUI, theme.Resolve(cfg.TUI.Theme))
+	m, err := view.NewModel(app, t.TempDir(), session.State{}, cfg.TUI, theme.Resolve(cfg.TUI.Theme))
 	require.NoError(t, err)
 	t.Cleanup(m.Shutdown)
 	return m, app
@@ -163,18 +161,6 @@ func TestModelReceivesStateEvents(t *testing.T) {
 			t.Fatal("metadata events are still open after app shutdown")
 		}
 	}
-}
-
-func TestModelOpensAudioArguments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "example.mp3")
-	// An empty file exercises queue insertion without producing audio.
-	require.NoError(t, os.WriteFile(path, nil, 0o600))
-	_, app := newModelTest(t, path, filepath.Join(t.TempDir(), "notes.txt"))
-	require.Eventually(t, func() bool {
-		state := app.State()
-		return len(state.Playlist) == 1
-	}, time.Second, time.Millisecond)
-	assert.Equal(t, path, app.State().Playlist[0].Path)
 }
 
 func TestModelAppliesPlaylistSnapshotSynchronously(t *testing.T) {
@@ -233,47 +219,22 @@ func TestModelSearchAcceptsQuitLetter(t *testing.T) {
 	assert.IsType(t, tea.QuitMsg{}, cmd())
 }
 
-func TestModelRestoresAndSavesPlayerState(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path, err := view.DefaultPath()
-	require.NoError(t, err)
-	saved := view.State{
-		Browser: view.Browser{Cwd: filepath.Join(t.TempDir(), "music")},
-		Lyrics:  view.Lyrics{FollowLine: true},
-		Player: view.Player{
-			Volume: new(37), QueueMode: "repeat-all", Playing: -1, Cursor: 0,
-			Playlist: []view.Track{{Path: "/music/one.flac", Name: "Restored track"}},
-		},
+func TestModelAppliesSavedPreferences(t *testing.T) {
+	saved := session.State{
+		Browser: session.Browser{Cwd: t.TempDir()},
+		Lyrics:  session.Lyrics{FollowLine: true},
 	}
-	require.NoError(t, view.Save(path, saved))
-	// Previous versions also persisted split-pane focus and browser visibility.
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	legacy := "focus = \"browser\"\n" + strings.Replace(string(data), "[browser]\n", "[browser]\nhidden = true\n", 1)
-	require.NoError(t, os.WriteFile(path, []byte(legacy), 0o600))
 	cfg := config.Default()
 	cfg.Cache.Dir = t.TempDir()
 	cfg.Lyrics.LrcLib.Enabled = false
 	app := core.New(cfg)
 	t.Cleanup(app.ShutdownAndWait)
-	m, err := view.NewModel(app, "", nil, cfg.TUI, theme.Resolve(cfg.TUI.Theme))
+	m, err := view.NewModel(app, "", saved, cfg.TUI, theme.Resolve(cfg.TUI.Theme))
 	require.NoError(t, err)
 	t.Cleanup(m.Shutdown)
-	assert.Equal(t, "Restored track", app.State().Playlist[0].Name)
-	assert.Equal(t, 37, app.State().Volume)
-	assert.Equal(t, core.QueueModeRepeatAll, app.State().QueueMode)
-	app.SetVolume(42)
-	require.NoError(t, m.SaveState())
-	got, err := view.Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, 42, *got.Player.Volume)
-	assert.Equal(t, saved.Player.Playlist, got.Player.Playlist)
-	assert.Equal(t, saved.Browser, got.Browser)
-	assert.Equal(t, saved.Lyrics, got.Lyrics)
-	data, err = os.ReadFile(path)
-	require.NoError(t, err)
-	assert.NotContains(t, string(data), "focus =")
-	assert.NotContains(t, string(data), "hidden =")
+	browser, lyrics := m.Preferences()
+	assert.Equal(t, saved.Browser, browser)
+	assert.Equal(t, saved.Lyrics, lyrics)
 }
 
 func TestModelTrackFollowsSelection(t *testing.T) {

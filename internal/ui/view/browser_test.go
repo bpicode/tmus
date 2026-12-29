@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/bpicode/tmus/internal/app/core"
 	"github.com/bpicode/tmus/internal/config"
+	"github.com/bpicode/tmus/internal/session"
 	"github.com/bpicode/tmus/internal/ui/theme"
 	"github.com/bpicode/tmus/internal/ui/view"
 	"github.com/charmbracelet/x/ansi"
@@ -20,19 +21,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newBrowserModelTest(t *testing.T, startDir string, saved view.State) (*view.Model, *core.App) {
+func newBrowserModelTest(t *testing.T, startDir string, saved session.State) (*view.Model, *core.App) {
 	t.Helper()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path, err := view.DefaultPath()
-	require.NoError(t, err)
-	require.NoError(t, view.Save(path, saved))
 	cfg := config.Default()
 	cfg.Cache.Dir = t.TempDir()
 	cfg.Lyrics.LrcLib.Enabled = false
 	cfg.TUI.BrowserHome = startDir
 	app := core.New(cfg)
 	t.Cleanup(app.ShutdownAndWait)
-	m, err := view.NewModel(app, startDir, nil, cfg.TUI, theme.Resolve(cfg.TUI.Theme))
+	m, err := view.NewModel(app, startDir, saved, cfg.TUI, theme.Resolve(cfg.TUI.Theme))
 	require.NoError(t, err)
 	t.Cleanup(m.Shutdown)
 	return m, app
@@ -65,15 +62,11 @@ func TestModelBrowserStartingDirectory(t *testing.T) {
 		{name: "relative directory", start: ".", want: wd},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			m, _ := newBrowserModelTest(t, tt.start, view.State{
-				Browser: view.Browser{Cwd: tt.saved},
+			m, _ := newBrowserModelTest(t, tt.start, session.State{
+				Browser: session.Browser{Cwd: tt.saved},
 			})
-			require.NoError(t, m.SaveState())
-			path, err := view.DefaultPath()
-			require.NoError(t, err)
-			saved, err := view.Load(path)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, saved.Browser.Cwd)
+			browser, _ := m.Preferences()
+			assert.Equal(t, tt.want, browser.Cwd)
 			for range 3 {
 				_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 			}
@@ -93,7 +86,7 @@ func TestModelBrowserAddsTracks(t *testing.T) {
 	for _, name := range []string{"one.mp3", "two.flac"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
 	}
-	m, app := newBrowserModelTest(t, dir, view.State{})
+	m, app := newBrowserModelTest(t, dir, session.State{})
 	tui := startBrowserModelTest(t, m, app, "one.mp3", "two.flac")
 	tui.tm.Type("a")
 	state := tui.waitForState(func(state core.State) bool { return len(state.Playlist) == 1 })
@@ -115,7 +108,7 @@ func TestModelBrowserAddsTracks(t *testing.T) {
 func TestModelRemovesTrackAddedFromBrowser(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "song.mp3"), nil, 0o600))
-	m, app := newBrowserModelTest(t, dir, view.State{})
+	m, app := newBrowserModelTest(t, dir, session.State{})
 	tui := startBrowserModelTest(t, m, app, "song.mp3")
 	tui.tm.Type("a")
 	tui.waitForState(func(state core.State) bool { return len(state.Playlist) == 1 })
@@ -135,7 +128,7 @@ func TestModelBrowserNavigatesAndSavesDirectory(t *testing.T) {
 	require.NoError(t, os.Mkdir(album, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(album, "song.mp3"), nil, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".hidden.mp3"), nil, 0o600))
-	m, app := newBrowserModelTest(t, dir, view.State{})
+	m, app := newBrowserModelTest(t, dir, session.State{})
 	tui := startBrowserModelTest(t, m, app, "album")
 	tui.tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// Directory replies must still reach Browser while another tab is active.
@@ -155,12 +148,8 @@ func TestModelBrowserNavigatesAndSavesDirectory(t *testing.T) {
 	tui.waitForOutput("song.mp3")
 	tui.tm.Type("q")
 	tui.waitFinished()
-	require.NoError(t, m.SaveState())
-	path, err := view.DefaultPath()
-	require.NoError(t, err)
-	saved, err := view.Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, album, saved.Browser.Cwd)
+	browser, _ := m.Preferences()
+	assert.Equal(t, album, browser.Cwd)
 }
 
 func TestModelBrowserEscape(t *testing.T) {
@@ -178,7 +167,7 @@ func TestModelBrowserEscape(t *testing.T) {
 			for _, name := range []string{"quiet.mp3", "other.mp3"} {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
 			}
-			m, app := newBrowserModelTest(t, dir, view.State{})
+			m, app := newBrowserModelTest(t, dir, session.State{})
 			observed := &observedModel{Model: m}
 			tui := startBrowserModelTest(t, observed, app, "quiet.mp3", "other.mp3")
 			if tt.search {
@@ -210,7 +199,7 @@ func TestModelBrowserAndPlaylistSearchesStaySeparate(t *testing.T) {
 	for _, name := range []string{"quiet.mp3", "other.mp3"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
 	}
-	m, app := newBrowserModelTest(t, dir, view.State{})
+	m, app := newBrowserModelTest(t, dir, session.State{})
 	app.Restore([]core.Track{{Path: "/music/playlist.flac", Name: "Playlist entry"}}, 0, core.QueueModeLinear)
 	observed := &observedModel{Model: m}
 	tui := startBrowserModelTest(t, observed, app, "quiet.mp3", "other.mp3")

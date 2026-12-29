@@ -39,7 +39,7 @@ func (s *State) Elapsed() time.Duration {
 	return s.Playback.Elapsed()
 }
 
-// CommandType identifies a UI command.
+// CommandType identifies a player command.
 type CommandType int
 
 const (
@@ -71,21 +71,24 @@ const (
 	CmdSeekBy
 	CmdRequestMetadata
 	CmdRequestLyrics
+	cmdOpenTracks
 )
 
-// Command represents a UI action to apply.
+// Command represents a player action to apply.
 type Command struct {
-	Type    CommandType
-	Track   Track
-	Tracks  []Track
-	Index   int
-	Mode    QueueMode
-	Count   int
-	Offset  time.Duration
-	Volume  int
-	TrackID uint64
-	Path    string
-	Scope   MetadataScope
+	Type       CommandType
+	Track      Track
+	Tracks     []Track
+	Index      int
+	Mode       QueueMode
+	Count      int
+	Offset     time.Duration
+	Volume     int
+	TrackID    uint64
+	Path       string
+	Scope      MetadataScope
+	openAction config.OpenAction
+	done       chan struct{}
 }
 
 // StateChange identifies which parts of the app state changed.
@@ -327,10 +330,11 @@ func (a *App) SubscribeStateEvents() (<-chan StateEvent, func()) {
 	return a.stateEvents.subscribe()
 }
 
-// apply executes a command against the current state.
-func (a *App) apply(cmd Command) {
+// apply executes a command and reports the changes it made.
+func (a *App) apply(cmd Command) StateChange {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
+	before := copyState(a.state)
 	switch cmd.Type {
 	case CmdAdd:
 		a.addTrack(cmd.Track)
@@ -338,6 +342,8 @@ func (a *App) apply(cmd Command) {
 		for _, track := range cmd.Tracks {
 			a.addTrack(track)
 		}
+	case cmdOpenTracks:
+		a.openTracks(cmd.Tracks, cmd.openAction)
 	case CmdClear:
 		a.clearPlaylist()
 		a.stopPlayback()
@@ -417,6 +423,7 @@ func (a *App) apply(cmd Command) {
 	case CmdRequestLyrics:
 		a.requestLyrics(cmd.TrackID, cmd.Path)
 	}
+	return DiffState(before, a.state)
 }
 
 func (a *App) commandLoop() {
@@ -426,20 +433,16 @@ func (a *App) commandLoop() {
 			a.closeStateSubscribers()
 			return
 		case cmd := <-a.cmdChan:
-			a.stateMu.RLock()
-			before := copyState(a.state)
-			a.stateMu.RUnlock()
-			a.apply(cmd)
-			a.stateMu.RLock()
-			after := copyState(a.state)
-			a.stateMu.RUnlock()
-			changes := DiffState(before, after)
+			changes := a.apply(cmd)
 			if changes != StateChangeNone {
 				a.stateEvents.broadcast(StateEvent{
 					Source:  StateEventCommand,
 					Command: cmd,
 					Changes: changes,
 				})
+			}
+			if cmd.done != nil {
+				close(cmd.done)
 			}
 		}
 	}

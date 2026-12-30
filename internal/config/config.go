@@ -103,7 +103,7 @@ type LrcLibCacheConfig struct {
 }
 
 type LrcLibConfig struct {
-	Enabled bool              `toml:"enabled" comment:"Enable lrclib.net integration for obtaining lyrics."`
+	Enabled bool              `toml:"enabled" comment:"Look up lyrics on lrclib.net when local lyrics are unavailable.\nThis sends the title, artist, album and duration when available.\nIf the title is missing, tmus sends the filename without its extension instead."`
 	Cache   LrcLibCacheConfig `toml:"cache"`
 }
 
@@ -165,7 +165,7 @@ func Default() Config {
 		},
 		Lyrics: LyricsConfig{
 			LrcLib: LrcLibConfig{
-				Enabled: true,
+				Enabled: false,
 				Cache: LrcLibCacheConfig{
 					Enabled: true,
 				},

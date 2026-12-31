@@ -22,6 +22,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: true
+      - name: Verify dependencies
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
       - name: Build
         run: make build
   test:

@@ -98,70 +98,12 @@ func (a *App) moveDown() {
 	a.state.Cursor = i + 1
 }
 
-func (a *App) selectUp() {
-	if len(a.state.Playlist) == 0 {
-		a.state.Cursor = -1
-		return
-	}
+func (a *App) selectRelative(delta int) {
 	if a.state.Cursor == -1 {
-		a.state.Cursor = 0
+		a.selectIndex(0)
 		return
 	}
-	a.state.Cursor = clamp(a.state.Cursor-1, 0, len(a.state.Playlist)-1)
-}
-
-func (a *App) selectDown() {
-	if len(a.state.Playlist) == 0 {
-		a.state.Cursor = -1
-		return
-	}
-	if a.state.Cursor == -1 {
-		a.state.Cursor = 0
-		return
-	}
-	a.state.Cursor = clamp(a.state.Cursor+1, 0, len(a.state.Playlist)-1)
-}
-
-func (a *App) selectTop() {
-	if len(a.state.Playlist) == 0 {
-		a.state.Cursor = -1
-		return
-	}
-	a.state.Cursor = 0
-}
-
-func (a *App) selectBottom() {
-	if len(a.state.Playlist) == 0 {
-		a.state.Cursor = -1
-		return
-	}
-	a.state.Cursor = len(a.state.Playlist) - 1
-}
-
-func (a *App) selectPageUp(count int) {
-	if len(a.state.Playlist) == 0 {
-		a.state.Cursor = -1
-		return
-	}
-	if a.state.Cursor == -1 {
-		a.state.Cursor = 0
-		return
-	}
-	count = max(count, 1)
-	a.state.Cursor = clamp(a.state.Cursor-count, 0, len(a.state.Playlist)-1)
-}
-
-func (a *App) selectPageDown(count int) {
-	if len(a.state.Playlist) == 0 {
-		a.state.Cursor = -1
-		return
-	}
-	if a.state.Cursor == -1 {
-		a.state.Cursor = 0
-		return
-	}
-	count = max(count, 1)
-	a.state.Cursor = clamp(a.state.Cursor+count, 0, len(a.state.Playlist)-1)
+	a.selectIndex(a.state.Cursor + delta)
 }
 
 func (a *App) selectIndex(index int) {
@@ -169,7 +111,7 @@ func (a *App) selectIndex(index int) {
 		a.state.Cursor = -1
 		return
 	}
-	a.state.Cursor = min(max(index, 0), len(a.state.Playlist)-1)
+	a.state.Cursor = clamp(index, 0, len(a.state.Playlist)-1)
 }
 
 func (a *App) playFromCursor() int {

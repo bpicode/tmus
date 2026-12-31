@@ -352,17 +352,17 @@ func (a *App) apply(cmd Command) (StateChange, []Track) {
 		a.clearPlaylist()
 		a.stopPlayback()
 	case CmdSelectUp:
-		a.selectUp()
+		a.selectRelative(-1)
 	case CmdSelectDown:
-		a.selectDown()
+		a.selectRelative(1)
 	case CmdSelectTop:
-		a.selectTop()
+		a.selectIndex(0)
 	case CmdSelectBottom:
-		a.selectBottom()
+		a.selectIndex(len(a.state.Playlist) - 1)
 	case CmdSelectPageUp:
-		a.selectPageUp(cmd.Count)
+		a.selectRelative(-max(cmd.Count, 1))
 	case CmdSelectPageDown:
-		a.selectPageDown(cmd.Count)
+		a.selectRelative(max(cmd.Count, 1))
 	case CmdSelectIndex:
 		a.selectIndex(cmd.Index)
 	case CmdPlayIfStopped:

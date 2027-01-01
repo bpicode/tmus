@@ -7,59 +7,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestShuffleStrategy_Next(t *testing.T) {
+func TestShuffleStrategyFirstStep(t *testing.T) {
 	tests := []struct {
 		name string
-		arg  QueueInput
+		step func(*ShuffleStrategy, QueueInput) QueueDecision
+		in   QueueInput
 		want QueueDecision
 	}{
-		{
-			name: "empty playlist",
-			arg:  QueueInput{PlaylistLen: 0, Playing: -1},
-			want: QueueNoop(),
-		},
-		{
-			name: "start playing",
-			arg:  QueueInput{PlaylistLen: 1, Playing: -1},
-			want: QueuePlay(0),
-		},
-		{
-			name: "advance to different track",
-			arg:  QueueInput{PlaylistLen: 2, Playing: 1},
-			want: QueuePlay(0),
-		},
+		{"next/empty playlist", (*ShuffleStrategy).Next, QueueInput{PlaylistLen: 0, Playing: -1}, QueueNoop()},
+		{"next/start playing", (*ShuffleStrategy).Next, QueueInput{PlaylistLen: 1, Playing: -1}, QueuePlay(0)},
+		{"next/different track", (*ShuffleStrategy).Next, QueueInput{PlaylistLen: 2, Playing: 1}, QueuePlay(0)},
+		{"prev/empty playlist", (*ShuffleStrategy).Prev, QueueInput{PlaylistLen: 0, Playing: -1}, QueueNoop()},
+		{"prev/no history", (*ShuffleStrategy).Prev, QueueInput{PlaylistLen: 72, Playing: -1}, QueueNoop()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := NewShuffleStrategy()
-			n := s.Next(tt.arg)
-			assert.Equal(t, tt.want, n)
-		})
-	}
-}
-
-func TestShuffleStrategy_Prev(t *testing.T) {
-	tests := []struct {
-		name string
-		arg  QueueInput
-		want QueueDecision
-	}{
-		{
-			name: "empty playlist",
-			arg:  QueueInput{PlaylistLen: 0, Playing: -1},
-			want: QueueNoop(),
-		},
-		{
-			name: "noop when no history for previous track",
-			arg:  QueueInput{PlaylistLen: 72, Playing: -1},
-			want: QueueNoop(),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := NewShuffleStrategy()
-			p := s.Prev(tt.arg)
-			assert.Equal(t, tt.want, p)
+			assert.Equal(t, tt.want, tt.step(NewShuffleStrategy(), tt.in))
 		})
 	}
 }

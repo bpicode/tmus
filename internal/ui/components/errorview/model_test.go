@@ -7,28 +7,26 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestModel_NoError(t *testing.T) {
-	m := New(Styles{})
-	m.SetErr(nil)
-
-	assert.False(t, m.HasErr())
-	assert.Equal(t, "", m.View())
-}
-
-func TestModel_Error(t *testing.T) {
-	m := New(Styles{})
-	m.SetErr(errors.New("oops"))
-
-	assert.True(t, m.HasErr())
-	assert.Contains(t, m.View(), "oops")
-}
-
-func TestModel_WrappedErrors(t *testing.T) {
-	err := errors.Join(errors.New("err1"), errors.New("err2"))
-	m := New(Styles{})
-	m.SetErr(err)
-
-	assert.True(t, m.HasErr())
-	assert.Contains(t, m.View(), "err1")
-	assert.Contains(t, m.View(), "err2")
+func TestModelSetErr(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "no error"},
+		{name: "single error", err: errors.New("oops"), want: "❌ oops"},
+		{
+			name: "joined errors",
+			err:  errors.Join(errors.New("err1"), errors.New("err2")),
+			want: "❌ err1 err2\n    → err1\n    → err2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New(Styles{})
+			m.SetErr(tt.err)
+			assert.Equal(t, tt.err != nil, m.HasErr())
+			assert.Equal(t, tt.want, m.View())
+		})
+	}
 }

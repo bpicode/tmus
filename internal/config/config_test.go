@@ -81,12 +81,18 @@ max_archive_member_size = "512MiB"
 	assert.Equal(t, ByteSize(1024*1024*1024), cfg.Library.MaxArchiveMemberSize)
 }
 
-func TestLoadAppliesEnvironmentOverridesWithoutConfigFile(t *testing.T) {
-	cfg, err := load(filepath.Join(t.TempDir(), "missing.toml"), lookupEnv(map[string]string{
+func TestLoadEnvironmentOverridesWithoutConfigFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.toml")
+	for key, want := range map[string]string{
 		"TMUS_TUI_THEME_PRESET": "catppuccin-latte",
-	}))
-	require.NoError(t, err)
-	assert.Equal(t, "catppuccin-latte", cfg.TUI.Theme.Preset)
+		"TUI_THEME_PRESET":      "default",
+	} {
+		t.Run(key, func(t *testing.T) {
+			cfg, err := load(path, lookupEnv(map[string]string{key: "catppuccin-latte"}))
+			require.NoError(t, err)
+			assert.Equal(t, want, cfg.TUI.Theme.Preset)
+		})
+	}
 }
 
 func TestLoadRejectsInvalidEnvironmentOverride(t *testing.T) {
@@ -95,14 +101,6 @@ func TestLoadRejectsInvalidEnvironmentOverride(t *testing.T) {
 	}))
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "TMUS_AUDIO_SAMPLE_RATE")
-}
-
-func TestEnvironmentOverridesUseTMUSPrefix(t *testing.T) {
-	cfg, err := load(filepath.Join(t.TempDir(), "missing.toml"), lookupEnv(map[string]string{
-		"TUI_THEME_PRESET": "catppuccin-latte",
-	}))
-	require.NoError(t, err)
-	assert.Equal(t, "default", cfg.TUI.Theme.Preset)
 }
 
 func TestSingleInstanceModeValidation(t *testing.T) {
@@ -182,37 +180,31 @@ func TestLibraryMaxArchiveMemberSizeValidation(t *testing.T) {
 	}
 }
 
-func TestWriteAndRead(t *testing.T) {
-	tempDir := t.TempDir()
-	tmpFilePath := filepath.Join(tempDir, "config.toml")
+func TestWriteDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, WriteDefault(path, false))
 
-	err := WriteDefault(tmpFilePath, false)
-	require.NoError(t, err)
-
-	loaded, err := load(tmpFilePath, lookupEnv(nil))
+	loaded, err := load(path, lookupEnv(nil))
 	require.NoError(t, err)
 	assert.Equal(t, Default(), loaded)
-}
 
-func TestWriteDefaultIncludesLibraryConfig(t *testing.T) {
-	tempDir := t.TempDir()
-	tmpFilePath := filepath.Join(tempDir, "config.toml")
-
-	err := WriteDefault(tmpFilePath, false)
+	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-
-	data, err := os.ReadFile(tmpFilePath)
-	require.NoError(t, err)
-	assert.Contains(t, string(data), "[library]")
-	assert.Contains(t, string(data), `max_archive_member_size = '512MiB'`)
-	assert.Contains(t, string(data), "[ipc]")
-	assert.Contains(t, string(data), "single_instance = 'auto'")
-	assert.Contains(t, string(data), "[launch]")
-	assert.Contains(t, string(data), "files_on_startup = 'append-and-play'")
-	assert.Contains(t, string(data), "files_on_handoff = 'append'")
-	assert.Contains(t, string(data), "[tui.theme]")
-	assert.Contains(t, string(data), "preset = 'default'")
-	assert.NotContains(t, string(data), "primary =")
+	content := string(data)
+	for _, want := range []string{
+		"[library]",
+		"max_archive_member_size = '512MiB'",
+		"[ipc]",
+		"single_instance = 'auto'",
+		"[launch]",
+		"files_on_startup = 'append-and-play'",
+		"files_on_handoff = 'append'",
+		"[tui.theme]",
+		"preset = 'default'",
+	} {
+		assert.Contains(t, content, want)
+	}
+	assert.NotContains(t, content, "primary =")
 }
 
 func TestDefaultPath(t *testing.T) {

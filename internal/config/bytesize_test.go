@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestByteSizeUnmarshalTextUnits(t *testing.T) {
+func TestByteSizeTextUnits(t *testing.T) {
 	tests := []struct {
 		name string
 		raw  string
@@ -29,11 +29,12 @@ func TestByteSizeUnmarshalTextUnits(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got ByteSize
-
-			err := got.UnmarshalText([]byte(tt.raw))
-			require.NoError(t, err)
-
+			require.NoError(t, got.UnmarshalText([]byte(tt.raw)))
 			assert.Equal(t, tt.want, got)
+
+			text, err := tt.want.MarshalText()
+			require.NoError(t, err)
+			assert.Equal(t, tt.raw, string(text))
 		})
 	}
 }
@@ -50,47 +51,24 @@ func TestByteSizeUnmarshalTextRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-func TestByteSizeMarshalText(t *testing.T) {
+func TestByteSizeTOMLUnmarshal(t *testing.T) {
 	tests := []struct {
 		name  string
-		value ByteSize
-		want  string
+		input string
+		want  ByteSize
 	}{
-		{name: "bytes", value: 7, want: "7B"},
-		{name: "mebibytes", value: 512 * 1024 * 1024, want: "512MiB"},
-		{name: "megabytes", value: 512 * 1000 * 1000, want: "512MB"},
+		{name: "string with units", input: `size = "512MiB"`, want: 512 * 1024 * 1024},
+		{name: "bare number means bytes", input: "size = 512\n", want: 512},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := tt.value.MarshalText()
-			require.NoError(t, err)
-
-			assert.Equal(t, tt.want, string(got))
+			var got struct {
+				Size ByteSize `toml:"size"`
+			}
+			require.NoError(t, toml.Unmarshal([]byte(tt.input), &got))
+			assert.Equal(t, tt.want, got.Size)
 		})
 	}
-}
-
-func TestByteSizeTOMLStringUnits(t *testing.T) {
-	var got struct {
-		Size ByteSize `toml:"size"`
-	}
-
-	err := toml.Unmarshal([]byte(`size = "512MiB"`), &got)
-	require.NoError(t, err)
-
-	assert.Equal(t, ByteSize(512*1024*1024), got.Size)
-}
-
-func TestByteSizeTOMLBareNumberMeansBytes(t *testing.T) {
-	var got struct {
-		Size ByteSize `toml:"size"`
-	}
-
-	err := toml.Unmarshal([]byte("size = 512\n"), &got)
-	require.NoError(t, err)
-
-	assert.Equal(t, ByteSize(512), got.Size)
 }
 
 func TestByteSizeTOMLMarshal(t *testing.T) {

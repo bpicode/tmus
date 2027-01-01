@@ -1,6 +1,7 @@
 package library
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -52,13 +53,6 @@ func TestReadMetadataBasic(t *testing.T) {
 	}
 }
 
-func TestReadMetadataBasicError(t *testing.T) {
-	path := filepath.Join("testdata", "does-not-exist.mp3")
-	lib := New(DefaultOptions())
-	_, err := lib.ReadMetadataBasic(path)
-	assert.Error(t, err)
-}
-
 func TestReadMetadataExtended(t *testing.T) {
 	path := filepath.Join("testdata", "Metalguy-ca - Master of Carpets.mp3")
 	lib := New(DefaultOptions())
@@ -71,9 +65,16 @@ func TestReadMetadataExtended(t *testing.T) {
 	assert.NotEmpty(t, m.Lyrics)
 }
 
-func TestReadMetadataExtendedError(t *testing.T) {
+func TestReadMetadataMissingFile(t *testing.T) {
 	path := filepath.Join("testdata", "does-not-exist.mp3")
 	lib := New(DefaultOptions())
-	_, err := lib.ReadMetadataExtended(path)
-	assert.Error(t, err)
+	for name, read := range map[string]func(string) (Metadata, error){
+		"basic":    lib.ReadMetadataBasic,
+		"extended": lib.ReadMetadataExtended,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := read(path)
+			assert.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
 }

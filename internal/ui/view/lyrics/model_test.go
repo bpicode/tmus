@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestNextLyricDelay(t *testing.T) {
+func TestLyricTiming(t *testing.T) {
 	lines := []applyrics.Line{
 		{Text: "untimed"},
 		{Text: "third", Time: 3 * time.Second, HasTime: true},
@@ -18,24 +18,28 @@ func TestNextLyricDelay(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		elapsed time.Duration
-		want    time.Duration
-		wantOK  bool
+		name      string
+		elapsed   time.Duration
+		wantIndex int
+		wantDelay time.Duration
 	}{
-		{name: "before first", elapsed: 250 * time.Millisecond, want: 750 * time.Millisecond, wantOK: true},
-		{name: "within update interval", elapsed: 995 * time.Millisecond, want: 100 * time.Millisecond, wantOK: true},
-		{name: "at first", elapsed: time.Second, want: 1250 * time.Millisecond, wantOK: true},
-		{name: "between lines", elapsed: 2 * time.Second, want: 250 * time.Millisecond, wantOK: true},
-		{name: "at duplicate lines", elapsed: 2250 * time.Millisecond, want: 750 * time.Millisecond, wantOK: true},
-		{name: "after last", elapsed: 4 * time.Second, wantOK: false},
+		{"before first", 250 * time.Millisecond, -1, 750 * time.Millisecond},
+		{"halfway to first", 500 * time.Millisecond, -1, 500 * time.Millisecond},
+		{"within update interval", 995 * time.Millisecond, -1, 100 * time.Millisecond},
+		{"at first", time.Second, 2, 1250 * time.Millisecond},
+		{"between lines", 2 * time.Second, 2, 250 * time.Millisecond},
+		{"at duplicate timestamp", 2250 * time.Millisecond, 4, 750 * time.Millisecond},
+		{"duplicate timestamp uses later line", 2500 * time.Millisecond, 4, 500 * time.Millisecond},
+		{"at unsorted last line", 3 * time.Second, 1, 0},
+		{"after last", 4 * time.Second, 1, 0},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := nextLyricDelay(lines, tt.elapsed)
-			assert.Equal(t, tt.wantOK, ok)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantIndex, activeLyricIndex(lines, tt.elapsed))
+			delay, ok := nextLyricDelay(lines, tt.elapsed)
+			assert.Equal(t, tt.wantDelay > 0, ok)
+			assert.Equal(t, tt.wantDelay, delay)
 		})
 	}
 }
@@ -47,35 +51,6 @@ func TestNextLyricDelayWithNoTimedLines(t *testing.T) {
 
 	assert.False(t, ok)
 	assert.Zero(t, delay)
-}
-
-func TestActiveLyricIndex(t *testing.T) {
-	lines := []applyrics.Line{
-		{Text: "untimed"},
-		{Text: "third", Time: 3 * time.Second, HasTime: true},
-		{Text: "first", Time: time.Second, HasTime: true},
-		{Text: "second", Time: 2250 * time.Millisecond, HasTime: true},
-		{Text: "second duplicate", Time: 2250 * time.Millisecond, HasTime: true},
-	}
-
-	tests := []struct {
-		name    string
-		elapsed time.Duration
-		want    int
-	}{
-		{name: "before first", elapsed: 500 * time.Millisecond, want: -1},
-		{name: "at first", elapsed: time.Second, want: 2},
-		{name: "between first and second", elapsed: 2 * time.Second, want: 2},
-		{name: "duplicate timestamp uses later line", elapsed: 2500 * time.Millisecond, want: 4},
-		{name: "unsorted later timestamp", elapsed: 3 * time.Second, want: 1},
-		{name: "after last", elapsed: 4 * time.Second, want: 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, activeLyricIndex(lines, tt.elapsed))
-		})
-	}
 }
 
 func TestModelIgnoresStaleLineTick(t *testing.T) {

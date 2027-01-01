@@ -20,25 +20,36 @@ import (
 const testAACBase64 = "//FsQAOf/N4CAExhdmM2MC4zMS4xMDIAAjBADv/xbEABf/wBGCAH"
 
 func TestDecodeAACStream(t *testing.T) {
-	streamer, format, err := decodeSource(library.AudioSource{
-		Reader: io.NopCloser(bytes.NewReader(testAACData(t))),
-		Format: library.FormatAAC,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, streamer.Close())
-	})
+	data := testAACData(t)
+	tests := []struct {
+		name string
+		data []byte
+	}{
+		{name: "without CRC", data: data},
+		{name: "with CRC", data: addADTSCRC(t, data)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			streamer, format, err := decodeSource(library.AudioSource{
+				Reader: io.NopCloser(bytes.NewReader(tt.data)),
+				Format: library.FormatAAC,
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, streamer.Close())
+			})
 
-	// FAAD2 applies implicit SBR upsampling to this low-rate sample.
-	assert.Equal(t, beep.Format{SampleRate: 16000, NumChannels: 2, Precision: 2}, format)
-	assert.Zero(t, streamer.Len())
-	assert.ErrorIs(t, streamer.Seek(0), errADTSNotSeekable)
+			// FAAD2 applies implicit SBR upsampling to this low-rate sample.
+			assert.Equal(t, beep.Format{SampleRate: 16000, NumChannels: 2, Precision: 2}, format)
+			assert.Zero(t, streamer.Len())
+			assert.ErrorIs(t, streamer.Seek(0), errADTSNotSeekable)
 
-	samples := make([][2]float64, 2048)
-	n, ok := streamer.Stream(samples)
-	assert.True(t, ok)
-	assert.Positive(t, n)
-	assert.Equal(t, n, streamer.Position())
+			n, ok := streamer.Stream(make([][2]float64, 2048))
+			assert.True(t, ok)
+			assert.Positive(t, n)
+			assert.Equal(t, n, streamer.Position())
+		})
+	}
 }
 
 func TestDecodedAACSampleRate(t *testing.T) {
@@ -105,23 +116,6 @@ func TestProbeAACFormatRejectsMalformedInput(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDecodeAACStreamWithCRCHeaders(t *testing.T) {
-	streamer, format, err := decodeSource(library.AudioSource{
-		Reader: io.NopCloser(bytes.NewReader(addADTSCRC(t, testAACData(t)))),
-		Format: library.FormatAAC,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, streamer.Close())
-	})
-
-	assert.Equal(t, beep.SampleRate(16000), format.SampleRate)
-	samples := make([][2]float64, 2048)
-	n, ok := streamer.Stream(samples)
-	assert.True(t, ok)
-	assert.Positive(t, n)
 }
 
 func testAACData(t *testing.T) []byte {

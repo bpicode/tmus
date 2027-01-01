@@ -176,49 +176,25 @@ func TestEntryBrowseIntent(t *testing.T) {
 	}
 }
 
-func TestArchiveEntryOpenStreamShortcut(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/mpeg")
-		_, _ = w.Write([]byte("audio data"))
-	}))
-	defer server.Close()
-
-	entry := archivedShortcutEntry(t, "radio.stream", server.URL+"\n")
-	source, err := entry.Open(t.Context())
-	require.NoError(t, err)
-	defer source.Reader.Close()
-	assert.Equal(t, FormatMP3, source.Format)
-	data, err := io.ReadAll(source.Reader)
-	require.NoError(t, err)
-	assert.Equal(t, "audio data", string(data))
-}
-
-func TestArchiveEntryOpenURLShortcut(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/flac")
-		_, _ = w.Write([]byte("flac data"))
-	}))
-	defer server.Close()
-
-	entry := archivedShortcutEntry(t, "station.url", "[InternetShortcut]\nURL="+server.URL+"\n")
-	source, err := entry.Open(t.Context())
-	require.NoError(t, err)
-	defer source.Reader.Close()
-	assert.Equal(t, FormatFLAC, source.Format)
-	data, err := io.ReadAll(source.Reader)
-	require.NoError(t, err)
-	assert.Equal(t, "flac data", string(data))
-}
-
 func TestRemoteAudioContentTypes(t *testing.T) {
 	tests := []struct {
 		name        string
+		shortcut    string
+		prefix      string
 		contentType string
 		data        string
 		wantFormat  FormatType
 	}{
 		{name: "AAC", contentType: "audio/aac", data: "aac data", wantFormat: FormatAAC},
 		{name: "MP3", contentType: "audio/mpeg", data: "mp3 data", wantFormat: FormatMP3},
+		{
+			name: "archived stream", shortcut: "radio.stream",
+			contentType: "audio/mpeg", data: "audio data", wantFormat: FormatMP3,
+		},
+		{
+			name: "archived URL", shortcut: "station.url", prefix: "[InternetShortcut]\nURL=",
+			contentType: "audio/flac", data: "flac data", wantFormat: FormatFLAC,
+		},
 	}
 
 	for _, tt := range tests {
@@ -231,8 +207,14 @@ func TestRemoteAudioContentTypes(t *testing.T) {
 			}))
 			defer server.Close()
 
-			entry, err := EntryFromPath(server.URL)
-			require.NoError(t, err)
+			var entry Entry
+			if tt.shortcut != "" {
+				entry = archivedShortcutEntry(t, tt.shortcut, tt.prefix+server.URL+"\n")
+			} else {
+				var err error
+				entry, err = EntryFromPath(server.URL)
+				require.NoError(t, err)
+			}
 			source, err := entry.Open(t.Context())
 			require.NoError(t, err)
 			defer source.Reader.Close()

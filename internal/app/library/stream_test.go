@@ -1,6 +1,7 @@
 package library
 
 import (
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -9,81 +10,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParseURLShortcut(t *testing.T) {
+func TestParseShortcut(t *testing.T) {
+	const url = "https://somafm.com/groovesalad.pls"
 	tests := []struct {
 		name    string
+		parse   func(io.Reader) (string, error)
 		content string
 		wantURL string
-		wantErr bool
+		wantErr error
 	}{
-		{
-			name:    "standard",
-			content: "[InternetShortcut]\nURL=https://somafm.com/groovesalad.pls\n",
-			wantURL: "https://somafm.com/groovesalad.pls",
-		},
-		{
-			name:    "case-insensitive",
-			content: "[internetshortcut]\nurl=https://somafm.com/groovesalad.pls\n",
-			wantURL: "https://somafm.com/groovesalad.pls",
-		},
-		{
-			name:    "without section header",
-			content: "URL=https://somafm.com/groovesalad.pls\n",
-			wantURL: "https://somafm.com/groovesalad.pls",
-		},
-		{
-			name:    "empty",
-			content: "",
-			wantErr: true,
-		},
+		{"url/standard", parseURLShortcut, "[InternetShortcut]\nURL=" + url + "\n", url, nil},
+		{"url/case-insensitive", parseURLShortcut, "[internetshortcut]\nurl=" + url + "\n", url, nil},
+		{"url/without section header", parseURLShortcut, "URL=" + url + "\n", url, nil},
+		{"url/empty", parseURLShortcut, "", "", os.ErrNotExist},
+		{"stream/standard", parseStreamShortcut, url + "\n", url, nil},
+		{"stream/comments and empty lines", parseStreamShortcut, "# SomaFM Groove Salad\n// Alternative comment\n\n" + url + "\n", url, nil},
+		{"stream/empty", parseStreamShortcut, "\n", "", os.ErrNotExist},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotURL, err := parseURLShortcut(strings.NewReader(tt.content))
-			if tt.wantErr {
-				assert.ErrorIs(t, err, os.ErrNotExist)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, tt.wantURL, gotURL)
-			}
-		})
-	}
-}
-
-func TestParseStreamShortcut(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		wantURL string
-		wantErr bool
-	}{
-		{
-			name:    "standard",
-			content: "https://somafm.com/groovesalad.pls\n",
-			wantURL: "https://somafm.com/groovesalad.pls",
-		},
-		{
-			name:    "comments and empty lines",
-			content: "# SomaFM Groove Salad\n// Alternative comment\n\nhttps://somafm.com/groovesalad.pls\n",
-			wantURL: "https://somafm.com/groovesalad.pls",
-		},
-		{
-			name:    "empty",
-			content: "\n",
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotURL, err := parseStreamShortcut(strings.NewReader(tt.content))
-			if tt.wantErr {
-				assert.ErrorIs(t, err, os.ErrNotExist)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, tt.wantURL, gotURL)
-			}
+			got, err := tt.parse(strings.NewReader(tt.content))
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.wantURL, got)
 		})
 	}
 }

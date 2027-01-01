@@ -19,58 +19,54 @@ func TestM4AOpenInvalidFile(t *testing.T) {
 }
 
 func TestBuildM4ASampleTable(t *testing.T) {
-	t.Run("empty inputs", func(t *testing.T) {
-		samples, err := buildM4ASampleTable(nil, nil, nil, nil, 1)
-		assert.Nil(t, samples)
-		assert.Error(t, err)
-	})
+	tests := []struct {
+		name    string
+		sizes   []uint32
+		offsets []uint64
+		stsc    []mp4.StscEntry
+		stts    []mp4.SttsEntry
+		want    []m4aSampleInfo
+		wantErr string
+	}{
+		{name: "empty inputs", wantErr: "sample or chunk table is empty"},
+		{
+			name:    "multiple samples in one chunk",
+			sizes:   []uint32{100, 150},
+			offsets: []uint64{1000},
+			stsc:    []mp4.StscEntry{{FirstChunk: 1, SamplesPerChunk: 2, SampleDescriptionIndex: 1}},
+			stts:    []mp4.SttsEntry{{SampleCount: 2, SampleDelta: 1024}},
+			want: []m4aSampleInfo{
+				{Offset: 1000, Size: 100, Duration: 1024},
+				{Offset: 1100, Size: 150, Duration: 1024},
+			},
+		},
+		{
+			name:    "variable durations",
+			sizes:   []uint32{200, 250},
+			offsets: []uint64{2000, 3000},
+			stsc:    []mp4.StscEntry{{FirstChunk: 1, SamplesPerChunk: 1, SampleDescriptionIndex: 1}},
+			stts: []mp4.SttsEntry{
+				{SampleCount: 1, SampleDelta: 4000},
+				{SampleCount: 1, SampleDelta: 4096},
+			},
+			want: []m4aSampleInfo{
+				{Offset: 2000, Size: 200, Duration: 4000},
+				{Offset: 3000, Size: 250, Duration: 4096},
+			},
+		},
+	}
 
-	t.Run("multiple samples in one chunk", func(t *testing.T) {
-		sampleSizes := []uint32{100, 150}
-		chunkOffsets := []uint64{1000}
-		stscEntries := []mp4.StscEntry{
-			{FirstChunk: 1, SamplesPerChunk: 2, SampleDescriptionIndex: 1},
-		}
-		sttsEntries := []mp4.SttsEntry{
-			{SampleCount: 2, SampleDelta: 1024},
-		}
-
-		samples, err := buildM4ASampleTable(sampleSizes, chunkOffsets, stscEntries, sttsEntries, 1)
-		require.NoError(t, err)
-		require.Len(t, samples, 2)
-
-		assert.Equal(t, uint64(1000), samples[0].Offset)
-		assert.Equal(t, uint32(100), samples[0].Size)
-		assert.Equal(t, uint32(1024), samples[0].Duration)
-
-		assert.Equal(t, uint64(1100), samples[1].Offset)
-		assert.Equal(t, uint32(150), samples[1].Size)
-		assert.Equal(t, uint32(1024), samples[1].Duration)
-	})
-
-	t.Run("variable durations", func(t *testing.T) {
-		sampleSizes := []uint32{200, 250}
-		chunkOffsets := []uint64{2000, 3000}
-		stscEntries := []mp4.StscEntry{
-			{FirstChunk: 1, SamplesPerChunk: 1, SampleDescriptionIndex: 1},
-		}
-		sttsEntries := []mp4.SttsEntry{
-			{SampleCount: 1, SampleDelta: 4000},
-			{SampleCount: 1, SampleDelta: 4096},
-		}
-
-		samples, err := buildM4ASampleTable(sampleSizes, chunkOffsets, stscEntries, sttsEntries, 1)
-		require.NoError(t, err)
-		require.Len(t, samples, 2)
-
-		assert.Equal(t, uint64(2000), samples[0].Offset)
-		assert.Equal(t, uint32(200), samples[0].Size)
-		assert.Equal(t, uint32(4000), samples[0].Duration)
-
-		assert.Equal(t, uint64(3000), samples[1].Offset)
-		assert.Equal(t, uint32(250), samples[1].Size)
-		assert.Equal(t, uint32(4096), samples[1].Duration)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := buildM4ASampleTable(tt.sizes, tt.offsets, tt.stsc, tt.stts, 1)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestM4ASampleSizes(t *testing.T) {

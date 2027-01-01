@@ -126,47 +126,37 @@ func TestDisplayLevelsKeepsWideViewsCompact(t *testing.T) {
 }
 
 func TestViewDoesNotPadWideViews(t *testing.T) {
-	m := NewModel("", nil, 0, theme.Theme{})
-	for i := range m.displayed {
-		m.displayed[i] = 1
+	for _, tt := range []struct {
+		name  string
+		label string
+		width int
+	}{
+		{"unlabeled", "", core.SpectrumBandCount + 15},
+		{"labeled", "Spectrum: ", 100},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewModel(tt.label, nil, 0, theme.Theme{})
+			for i := range m.displayed {
+				m.displayed[i] = 1
+			}
+			m.UpdateSize(tt.width)
+			assert.Equal(t, tt.label+strings.Repeat("█", len(m.displayed)), m.View(1))
+		})
 	}
-
-	width := len(m.displayed) + 15
-	m.UpdateSize(width)
-	want := strings.Repeat("█", len(m.displayed))
-	assert.Equal(t, want, m.View(1))
-}
-
-func TestViewDoesNotPadWideLabeledViews(t *testing.T) {
-	const label = "Spectrum: "
-	m := NewModel(label, nil, 0, theme.Theme{})
-	for i := range m.displayed {
-		m.displayed[i] = 1
-	}
-	m.UpdateSize(100)
-
-	want := label + strings.Repeat("█", len(m.displayed))
-	assert.Equal(t, want, m.View(1))
 }
 
 func TestViewAlignsLabelWithBottomRow(t *testing.T) {
 	m := NewModel("Spectrum: ", nil, 0, theme.Theme{})
 	m.UpdateSize(20)
 
+	bottom := "Spectrum: " + strings.Repeat(" ", 10)
+	assert.Equal(t, bottom, m.View(1))
 	lines := strings.Split(m.View(2), "\n")
-
 	require.Len(t, lines, 2)
 	assert.Equal(t, strings.Repeat(" ", 20), lines[0])
-	assert.Equal(t, "Spectrum: "+strings.Repeat(" ", 10), lines[1])
+	assert.Equal(t, bottom, lines[1])
 	assert.Equal(t, 20, lipgloss.Width(lines[0]))
 	assert.Equal(t, 20, lipgloss.Width(lines[1]))
-}
-
-func TestViewLabelsSingleRow(t *testing.T) {
-	m := NewModel("Spectrum: ", nil, 0, theme.Theme{})
-	m.UpdateSize(20)
-
-	assert.Equal(t, "Spectrum: "+strings.Repeat(" ", 10), m.View(1))
 }
 
 func TestUpdateSizeClampsNegativeWidth(t *testing.T) {
@@ -255,41 +245,39 @@ func TestUpdateIgnoresStaleTick(t *testing.T) {
 	assert.Nil(t, cmd)
 }
 
-func TestTickStopsWhenPlaybackIsIdle(t *testing.T) {
-	m, _ := newTickTestModel(t, 60)
-	got := m.scheduleTick(0)()
-	require.IsType(t, tickMsg{}, got)
-	msg := got.(tickMsg)
+func TestTickRescheduling(t *testing.T) {
+	tests := []struct {
+		name     string
+		playing  bool
+		level    float64
+		wantTick bool
+	}{
+		{name: "idle"},
+		{name: "playing", playing: true, wantTick: true},
+		{name: "settling", level: 1, wantTick: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, app := newTickTestModel(t, 60)
+			if tt.playing {
+				app.HandlePlayerEvent(player.Event{Type: player.EventTrackStarted, PlaybackID: 1})
+			}
+			got := m.scheduleTick(0)()
+			require.IsType(t, tickMsg{}, got)
+			msg := got.(tickMsg)
+			if tt.level > 0 {
+				m.displayed[0] = tt.level
+				m.lastUpdate = msg.at.Add(-releaseDuration)
+			}
 
-	_, cmd := m.Update(msg)
+			_, cmd := m.Update(msg)
 
-	assert.Nil(t, cmd)
-}
-
-func TestTickContinuesWhilePlaying(t *testing.T) {
-	m, app := newTickTestModel(t, 60)
-	app.HandlePlayerEvent(player.Event{Type: player.EventTrackStarted, PlaybackID: 1})
-	got := m.scheduleTick(0)()
-	require.IsType(t, tickMsg{}, got)
-	msg := got.(tickMsg)
-
-	_, cmd := m.Update(msg)
-
-	assert.NotNil(t, cmd)
-}
-
-func TestTickContinuesWhileSettling(t *testing.T) {
-	m, _ := newTickTestModel(t, 60)
-	got := m.scheduleTick(0)()
-	require.IsType(t, tickMsg{}, got)
-	msg := got.(tickMsg)
-	m.displayed[0] = 1
-	m.lastUpdate = msg.at.Add(-releaseDuration)
-
-	_, cmd := m.Update(msg)
-
-	assert.Less(t, m.displayed[0], 1.0)
-	assert.NotNil(t, cmd)
+			assert.Equal(t, tt.wantTick, cmd != nil)
+			if tt.level > 0 {
+				assert.Less(t, m.displayed[0], tt.level)
+			}
+		})
+	}
 }
 
 func TestPlaybackEventRestartsTick(t *testing.T) {

@@ -22,41 +22,34 @@ func setupSocketTest(t *testing.T) string {
 }
 
 func TestUnixSocketPermissions(t *testing.T) {
-	ipcDir := setupSocketTest(t)
-	session, err := Open(config.IPCConfig{SingleInstance: config.SingleInstanceUnixSocket}, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, session.Close()) })
-
-	dirInfo, err := os.Stat(ipcDir)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
-
-	info, err := os.Stat(filepath.Join(ipcDir, "tmus.sock"))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-}
-
-func TestUnixSocketSessionUsesPrivateTemporaryDirectoryWithoutXDG(t *testing.T) {
+	runtimeDir := privateTempDir(t)
 	tempDir := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("TMPDIR", tempDir)
 
-	session, err := Open(
-		config.IPCConfig{SingleInstance: config.SingleInstanceUnixSocket},
-		nil,
-	)
-	require.NoError(t, err)
-	require.False(t, session.Handled())
-	t.Cleanup(func() { assert.NoError(t, session.Close()) })
+	for _, tt := range []struct {
+		name   string
+		xdg    string
+		ipcDir string
+	}{
+		{"XDG runtime", runtimeDir, filepath.Join(runtimeDir, "tmus")},
+		{"temporary directory without XDG", "", filepath.Join(tempDir, fmt.Sprintf("tmus-%d", os.Getuid()))},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_RUNTIME_DIR", tt.xdg)
+			session, err := Open(config.IPCConfig{SingleInstance: config.SingleInstanceUnixSocket}, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, session.Close()) })
+			require.False(t, session.Handled())
 
-	ipcDir := filepath.Join(tempDir, fmt.Sprintf("tmus-%d", os.Getuid()))
-	dirInfo, err := os.Stat(ipcDir)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
+			dirInfo, err := os.Stat(tt.ipcDir)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 
-	socketInfo, err := os.Stat(filepath.Join(ipcDir, "tmus.sock"))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), socketInfo.Mode().Perm())
+			socketInfo, err := os.Stat(filepath.Join(tt.ipcDir, "tmus.sock"))
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), socketInfo.Mode().Perm())
+		})
+	}
 }
 
 func TestUnixSocketSessionReclaimsStaleEndpoint(t *testing.T) {
@@ -119,41 +112,37 @@ func TestOpenValidatesDirectoryBeforeHandoff(t *testing.T) {
 }
 
 func TestIPCRuntimeDir(t *testing.T) {
-	t.Run("uses application directory under XDG runtime", func(t *testing.T) {
-		base := privateTempDir(t)
-		t.Setenv("XDG_RUNTIME_DIR", base)
+	runtimeDir := privateTempDir(t)
+	tempDir := t.TempDir()
+	fallback := filepath.Join(tempDir, fmt.Sprintf("tmus-%d", os.Getuid()))
+	insecureDir := t.TempDir()
+	require.NoError(t, os.Chmod(insecureDir, 0o755))
 
-		dir, err := ipcRuntimeDir()
-		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(base, "tmus"), dir)
-	})
-
-	t.Run("ignores relative XDG runtime", func(t *testing.T) {
-		base := t.TempDir()
-		t.Setenv("XDG_RUNTIME_DIR", "relative/runtime")
-		t.Setenv("TMPDIR", base)
-
-		dir, err := ipcRuntimeDir()
-		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(base, fmt.Sprintf("tmus-%d", os.Getuid())), dir)
-	})
-
-	t.Run("rejects relative temporary directory", func(t *testing.T) {
-		t.Setenv("XDG_RUNTIME_DIR", "")
-		t.Setenv("TMPDIR", "relative/tmp")
-
-		_, err := ipcRuntimeDir()
-		assert.ErrorContains(t, err, "temporary directory is not absolute")
-	})
-
-	t.Run("rejects insecure XDG runtime", func(t *testing.T) {
-		base := t.TempDir()
-		require.NoError(t, os.Chmod(base, 0o755))
-		t.Setenv("XDG_RUNTIME_DIR", base)
-
-		_, err := ipcRuntimeDir()
-		assert.ErrorContains(t, err, "runtime directory must have mode 0700")
-	})
+	tests := []struct {
+		name    string
+		xdg     string
+		tmp     string
+		want    string
+		wantErr string
+	}{
+		{name: "uses XDG runtime", xdg: runtimeDir, tmp: tempDir, want: filepath.Join(runtimeDir, "tmus")},
+		{name: "ignores relative XDG runtime", xdg: "relative/runtime", tmp: tempDir, want: fallback},
+		{name: "rejects relative temporary directory", tmp: "relative/tmp", wantErr: "temporary directory is not absolute"},
+		{name: "rejects insecure XDG runtime", xdg: insecureDir, tmp: tempDir, wantErr: "runtime directory must have mode 0700"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_RUNTIME_DIR", tt.xdg)
+			t.Setenv("TMPDIR", tt.tmp)
+			dir, err := ipcRuntimeDir()
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, dir)
+		})
+	}
 }
 
 func privateTempDir(t *testing.T) string {

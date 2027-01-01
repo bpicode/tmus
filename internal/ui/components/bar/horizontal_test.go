@@ -1,6 +1,7 @@
 package bar
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -66,96 +67,6 @@ func TestHorizontal(t *testing.T) {
 			expect: "Hello, wo…",
 		},
 		{
-			name:   "no space for dashes, left placement",
-			hBar:   Horizontal(10, WithText("helloworld", PlacementLeft)),
-			expect: "helloworld",
-		},
-		{
-			name:   "only space for one dash, left placement",
-			hBar:   Horizontal(11, WithText("helloworld", PlacementLeft)),
-			expect: "helloworld─",
-		},
-		{
-			name:   "only space for two dashes, left placement",
-			hBar:   Horizontal(12, WithText("helloworld", PlacementLeft)),
-			expect: "─helloworld─",
-		},
-		{
-			name:   "only space for three dashes, left placement",
-			hBar:   Horizontal(13, WithText("helloworld", PlacementLeft)),
-			expect: "─helloworld──",
-		},
-		{
-			name:   "only space for four dashes, left placement",
-			hBar:   Horizontal(14, WithText("helloworld", PlacementLeft)),
-			expect: "──helloworld──",
-		},
-		{
-			name:   "only space for five dashes, left placement",
-			hBar:   Horizontal(15, WithText("helloworld", PlacementLeft)),
-			expect: "──helloworld───",
-		},
-		{
-			name:   "no space for dashes, right placement",
-			hBar:   Horizontal(10, WithText("helloworld", PlacementRight)),
-			expect: "helloworld",
-		},
-		{
-			name:   "only space for one dash, right placement",
-			hBar:   Horizontal(11, WithText("helloworld", PlacementRight)),
-			expect: "─helloworld",
-		},
-		{
-			name:   "only space for two dashes, right placement",
-			hBar:   Horizontal(12, WithText("helloworld", PlacementRight)),
-			expect: "─helloworld─",
-		},
-		{
-			name:   "only space for three dashes, right placement",
-			hBar:   Horizontal(13, WithText("helloworld", PlacementRight)),
-			expect: "──helloworld─",
-		},
-		{
-			name:   "only space for four dashes, right placement",
-			hBar:   Horizontal(14, WithText("helloworld", PlacementRight)),
-			expect: "──helloworld──",
-		},
-		{
-			name:   "only space for five dashes, right placement",
-			hBar:   Horizontal(15, WithText("helloworld", PlacementRight)),
-			expect: "───helloworld──",
-		},
-		{
-			name:   "no space for dashes, center placement",
-			hBar:   Horizontal(10, WithText("helloworld", PlacementCenter)),
-			expect: "helloworld",
-		},
-		{
-			name:   "only space for one dash, center placement",
-			hBar:   Horizontal(11, WithText("helloworld", PlacementCenter)),
-			expect: "helloworld─",
-		},
-		{
-			name:   "only space for two dashes, center placement",
-			hBar:   Horizontal(12, WithText("helloworld", PlacementCenter)),
-			expect: "─helloworld─",
-		},
-		{
-			name:   "only space for three dashes, center placement",
-			hBar:   Horizontal(13, WithText("helloworld", PlacementCenter)),
-			expect: "─helloworld──",
-		},
-		{
-			name:   "only space for four dashes, center placement",
-			hBar:   Horizontal(14, WithText("helloworld", PlacementCenter)),
-			expect: "──helloworld──",
-		},
-		{
-			name:   "only space for five dashes, center placement",
-			hBar:   Horizontal(15, WithText("helloworld", PlacementCenter)),
-			expect: "──helloworld───",
-		},
-		{
 			name:   "maxEdgePad zero, left placement",
 			hBar:   Horizontal(15, WithText("Hello", PlacementLeft), WithMaxEdgePad(0)),
 			expect: "Hello──────────",
@@ -210,6 +121,30 @@ func TestHorizontal(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			view := tt.hBar.View()
 			assert.Equal(t, tt.expect, view)
+		})
+	}
+}
+
+func TestHorizontalTextPlacement(t *testing.T) {
+	tests := []struct {
+		width               int
+		left, center, right string
+	}{
+		{10, "helloworld", "helloworld", "helloworld"},
+		{11, "helloworld─", "helloworld─", "─helloworld"},
+		{12, "─helloworld─", "─helloworld─", "─helloworld─"},
+		{13, "─helloworld──", "─helloworld──", "──helloworld─"},
+		{14, "──helloworld──", "──helloworld──", "──helloworld──"},
+		{15, "──helloworld───", "──helloworld───", "───helloworld──"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("width %d", tt.width), func(t *testing.T) {
+			render := func(placement TextPlacement) string {
+				return Horizontal(tt.width, WithText("helloworld", placement)).View()
+			}
+			assert.Equal(t, tt.left, render(PlacementLeft), "left")
+			assert.Equal(t, tt.center, render(PlacementCenter), "center")
+			assert.Equal(t, tt.right, render(PlacementRight), "right")
 		})
 	}
 }

@@ -13,29 +13,23 @@ import (
 )
 
 func TestWindowSizeUpdatesListLayout(t *testing.T) {
-	m := NewModel(Config{Cwd: t.TempDir()})
+	for _, tt := range []struct {
+		name string
+		size tea.WindowSizeMsg
+		want layout
+	}{
+		{"normal", tea.WindowSizeMsg{Width: 80, Height: 10}, layout{innerWidth: 78, bodyHeight: 7}},
+		{"clamped", tea.WindowSizeMsg{Width: 1, Height: 1}, layout{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewModel(Config{Cwd: t.TempDir()})
+			_, _, _ = m.Update(tt.size)
 
-	const width = 80
-	const height = 10
-	_, _, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
-
-	innerWidth := width - m.styles.panel.GetHorizontalFrameSize()
-	innerHeight := height - m.styles.panel.GetVerticalFrameSize()
-	assert.Equal(t, innerWidth, m.layout.innerWidth)
-	assert.Equal(t, innerHeight-headerHeight, m.layout.bodyHeight)
-	assert.Equal(t, m.layout.innerWidth, m.list.Width())
-	assert.Equal(t, m.layout.bodyHeight, m.list.Height())
-}
-
-func TestWindowSizeClampsListLayout(t *testing.T) {
-	m := NewModel(Config{Cwd: t.TempDir()})
-
-	_, _, _ = m.Update(tea.WindowSizeMsg{Width: 1, Height: 1})
-
-	assert.Zero(t, m.layout.innerWidth)
-	assert.Zero(t, m.layout.bodyHeight)
-	assert.Zero(t, m.list.Width())
-	assert.Zero(t, m.list.Height())
+			assert.Equal(t, tt.want, m.layout)
+			assert.Equal(t, tt.want.innerWidth, m.list.Width())
+			assert.Equal(t, tt.want.bodyHeight, m.list.Height())
+		})
+	}
 }
 
 func TestPopulatedViewFitsAssignedSize(t *testing.T) {

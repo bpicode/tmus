@@ -1,11 +1,11 @@
 package library
 
 import (
+	"cmp"
 	"fmt"
 	"io"
-	"maps"
+	"io/fs"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/bodgit/sevenzip"
@@ -40,48 +40,26 @@ func (h *sevenZipHandler) list(value string, showHidden bool) ([]Entry, error) {
 	}
 	defer reader.Close()
 
-	if inner != "" && !strings.HasSuffix(inner, "/") {
-		inner += "/"
+	dir := cmp.Or(inner, ".")
+	entries, err := fs.ReadDir(reader, dir)
+	if err != nil {
+		return nil, fmt.Errorf("read 7z directory %q: %w", dir, err)
 	}
 
-	children := map[string]Entry{}
-	for _, f := range reader.File {
-		name := f.Name
-		if inner != "" {
-			var ok bool
-			name, ok = strings.CutPrefix(name, inner)
-			if !ok {
-				continue
-			}
-		}
-		if name == "" {
+	items := make([]Entry, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if !showHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
-		child, _, hasMore := strings.Cut(name, "/")
-		if child == "" {
-			continue
-		}
-		if !showHidden && strings.HasPrefix(child, ".") {
-			continue
-		}
-		entryPath := path.Join(inner, child)
-		if hasMore || f.FileInfo().IsDir() {
-			archivePath := buildArchivePath(h.scheme(), archivePath, strings.TrimSuffix(entryPath, "/"))
-			children[child] = archiveEntry{
-				name:  child,
-				path:  archivePath,
-				isDir: true,
-			}
-		} else {
-			archivePath := buildArchivePath(h.scheme(), archivePath, entryPath)
-			children[child] = archiveEntry{
-				name: child,
-				path: archivePath,
-			}
-		}
+		items = append(items, archiveEntry{
+			name:  name,
+			path:  buildArchivePath(h.scheme(), archivePath, path.Join(dir, name)),
+			isDir: entry.IsDir(),
+		})
 	}
 
-	return slices.Collect(maps.Values(children)), nil
+	return items, nil
 }
 
 func (h *sevenZipHandler) open(value string) (io.ReadCloser, error) {
@@ -99,27 +77,22 @@ func (h *sevenZipHandler) open(value string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("open 7z: %w", err)
 	}
 
-	var entry *sevenzip.File
-	for _, f := range reader.File {
-		if f.Name == inner {
-			entry = f
-			break
-		}
-	}
-	if entry == nil {
+	file, err := reader.Open(inner)
+	if err != nil {
 		_ = reader.Close()
-		return nil, fmt.Errorf("7z entry not found: %s", inner)
+		return nil, fmt.Errorf("open 7z entry %q: %w", inner, err)
 	}
-	if entry.FileInfo().IsDir() {
-		_ = reader.Close()
+
+	rc := &archiveReadCloser{ReadCloser: file, closer: reader.Close}
+	info, err := file.Stat()
+	if err != nil {
+		_ = rc.Close()
+		return nil, fmt.Errorf("stat 7z entry %q: %w", inner, err)
+	}
+	if info.IsDir() {
+		_ = rc.Close()
 		return nil, fmt.Errorf("7z entry is a directory: %s", inner)
 	}
 
-	rc, err := entry.Open()
-	if err != nil {
-		_ = reader.Close()
-		return nil, fmt.Errorf("open 7z entry: %w", err)
-	}
-
-	return &archiveReadCloser{ReadCloser: rc, closer: reader.Close}, nil
+	return rc, nil
 }

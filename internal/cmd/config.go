@@ -54,10 +54,32 @@ var configShowCmd = &cobra.Command{
 	},
 }
 
+var configShowDefaultsCmd = &cobra.Command{
+	Use:   "show-defaults",
+	Short: "Print the default configuration",
+	Example: `  # Show the built-in defaults
+  tmus config show
+  # Compare the defaults with your effective configuration (Bash or Zsh)
+  diff -u <(tmus config show-defaults) <(tmus config show)`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		cfg := config.Default()
+
+		data, err := toml.Marshal(cfg)
+		if err != nil {
+			return fmt.Errorf("marshal config: %w", err)
+		}
+
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		return err
+	},
+}
+
 func init() {
 	configInitCmd.Flags().Bool("force", false, "overwrite existing config file")
 	configCmd.AddCommand(configInitCmd)
 	addConfigFlags(configShowCmd)
 	configCmd.AddCommand(configShowCmd)
+	configCmd.AddCommand(configShowDefaultsCmd)
 	rootCmd.AddCommand(configCmd)
 }

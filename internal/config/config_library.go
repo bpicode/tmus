@@ -4,7 +4,7 @@ import "fmt"
 
 // LibraryConfig holds media library settings.
 type LibraryConfig struct {
-	MaxArchiveMemberSize ByteSize `toml:"max_archive_member_size" comment:"Maximum decoded size of one file inside an archive."`
+	MaxArchiveMemberSize ByteSize `toml:"max_archive_member_size" comment:"Maximum decoded size of one file inside an archive. Decompression may use additional memory."`
 }
 
 // Validate ensures library settings are sane.

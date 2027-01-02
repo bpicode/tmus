@@ -125,6 +125,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, browserCmd(cmd))
 		m.help, cmd, _ = m.help.Update(size)
 		return m, tea.Batch(append(cmds, cmd)...)
+	case tea.PasteMsg:
+		if m.playlist.Searching() {
+			return m.Update(playlistMsg{msg})
+		}
+		if m.browser.Searching() {
+			return m.Update(browserMsg{msg})
+		}
+		return m, nil
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
 			m.lyrics.Shutdown()

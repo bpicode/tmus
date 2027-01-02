@@ -205,14 +205,18 @@ func TestModelRoutesPlaylistKeys(t *testing.T) {
 	require.Eventually(t, func() bool { return app.State().Cursor == 1 }, time.Second, time.Millisecond)
 }
 
-func TestModelSearchAcceptsQuitLetter(t *testing.T) {
+func TestModelSearchInput(t *testing.T) {
 	m, app := newModelTest(t)
 	app.Restore([]core.Track{{Path: "/music/quiet.flac", Name: "Quiet track"}}, 0, core.QueueModeLinear)
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	_, _ = m.Update(core.StateEvent{Changes: core.StateChangePlaylist})
 	_, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	_, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
-	assert.Contains(t, ansi.Strip(m.View().Content), "q", "q is entered into the search")
+	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	_, _ = m.Update(tea.PasteMsg{Content: "ignored"})
+	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	_, _ = m.Update(tea.PasteMsg{Content: "uiet"})
+	assert.Contains(t, ansi.Strip(m.View().Content), "Search: quiet")
 	require.NoError(t, app.Dispatch(core.Command{Type: core.CmdSelectIndex, Index: 0}), "search does not shut down the app")
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	require.NotNil(t, cmd)

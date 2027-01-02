@@ -55,7 +55,7 @@ func NewModel(label string, app *core.App, fps int, th theme.Theme) *Model {
 
 // Init starts animation when playback is already active.
 func (m *Model) Init() tea.Cmd {
-	if m.app == nil || m.app.State().Playback.State != core.PlaybackPlaying {
+	if m.app == nil || !m.app.IsPlaying() {
 		return nil
 	}
 	return m.scheduleTick(0)
@@ -88,9 +88,9 @@ func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 	if msg.generation != m.tickGeneration || m.app == nil {
 		return nil
 	}
-	state := m.app.State()
-	m.advance(m.app.Spectrum(), state.Playback.State == core.PlaybackPlaying, msg.at)
-	if state.Playback.State != core.PlaybackPlaying && !m.settling() {
+	playing := m.app.IsPlaying()
+	m.advance(m.app.Spectrum(), playing, msg.at)
+	if !playing && !m.settling() {
 		return nil
 	}
 	return m.scheduleTick(m.tickInterval())

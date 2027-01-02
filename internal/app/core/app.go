@@ -286,6 +286,13 @@ func (a *App) State() State {
 	return copyState(a.state)
 }
 
+// IsPlaying reports whether playback is active without copying the playlist.
+func (a *App) IsPlaying() bool {
+	a.stateMu.RLock()
+	defer a.stateMu.RUnlock()
+	return a.state.Playback.State == PlaybackPlaying
+}
+
 // Library returns the configured library service used by the app.
 func (a *App) Library() *library.Library {
 	return a.lib
